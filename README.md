@@ -1,4 +1,4 @@
-# Go Live DigiVerse 2.0
+# Game Based Learning Website
 
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
@@ -54,28 +54,6 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 - Mysql2
 - Next-Auth
 - TailwindCSS
-
-## Feature Web
-
-- Login ✅
-- Connect DB ✅
-- Register ✅
-- Dashboard ✅
-- Leaderboard ✅
-- Countdown ✅
-    - +1 Count ✅
-    - +5 Count ✅
-    - +10 (Full Count) ✅
-    - Reset Count ✅
-    - Set COUNTER (80 to Flexible) ✅
-
-
-## Preview
-
-### HomePages
-
-![image](/image/home.png)
-
-### CountPages
-
-![image](/image/progress.png)
+- flowbite
+- swiper
+- mui
