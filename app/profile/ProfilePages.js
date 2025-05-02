@@ -1,17 +1,16 @@
 'use client';
+import { CircularProgress } from '@mui/material';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import AchievementSection from './components/AchievementSection';
 import ProfileSection from './components/ProfileSection';
-import AchievementSection from './AchievementSection';
-import CircularProgress from '@mui/material/CircularProgress';
 
 export default function ProfilePages() {
     const { data: session, status } = useSession();
     const router = useRouter();
     const [tab, setTab] = useState('profile');
 
-    // Redirect user yang belum login
     useEffect(() => {
         if (status === 'unauthenticated') {
             router.push('/pages/login');
@@ -26,7 +25,6 @@ export default function ProfilePages() {
         );
     }
 
-    // Jika sudah login, tampilkan halaman profile
     if (status === 'authenticated') {
         return (
             <div className="max-w-5xl mx-auto py-10 px-4">

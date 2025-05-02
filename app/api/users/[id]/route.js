@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
-import { requireAdmin } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/middleware/auth"; // ✅ perhatikan path-nya
+
 
 export async function GET() {
     try {

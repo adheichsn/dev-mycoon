@@ -1,8 +1,11 @@
+export const dynamic = 'force-dynamic';
+
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 
-export async function GET(req, { params }) {
-    const userId = params.id;
+export async function GET(req, context) {
+    const { id } = await context.params; // 👈 tambahkan await, agar error hilang
+    const userId = id;
 
     const [allBadges] = await db.query("SELECT * FROM badges");
     const [userBadges] = await db.query(

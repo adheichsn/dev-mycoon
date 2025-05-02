@@ -8,30 +8,55 @@ import CircularProgress from '@mui/material/CircularProgress';
 export default function ProfileSection() {
     const [open, setOpen] = useState(false);
     const [profile, setProfile] = useState(null);
+    const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        fetch('/api/users/profile')
-            .then((res) => res.json())
-            .then((data) => setProfile(data));
+        const fetchProfile = async () => {
+            try {
+                const res = await fetch('/api/users/profile');
+                const data = await res.json();
+                console.log('PROFILE DATA:', data);
+                setProfile(data);
+            } catch (err) {
+                console.error('Gagal fetch profile:', err);
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchProfile();
     }, []);
 
     const handleSave = async (updatedData) => {
-        await fetch('/api/users/profile', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updatedData),
-        });
+        try {
+            await fetch('/api/users/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(updatedData),
+            });
 
-        setProfile(updatedData);
-        setOpen(false);
-
-        window.location.reload();
+            setProfile(updatedData);
+            setOpen(false);
+            window.location.reload(); // Refresh tampilan
+        } catch (err) {
+            console.error('Gagal update profile:', err);
+        }
     };
 
-    if (!profile) {
+    // Saat loading
+    if (loading) {
         return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-                <CircularProgress color='error' size={70}/>
+            <div className="flex justify-center items-center h-[50vh]">
+                <CircularProgress color='error' size={70} />
+            </div>
+        );
+    }
+
+    // Saat profile gagal dimuat
+    if (!profile || typeof profile !== 'object') {
+        return (
+            <div className="text-center text-red-500 mt-10">
+                Gagal memuat data profil.
             </div>
         );
     }
@@ -44,6 +69,7 @@ export default function ProfileSection() {
                     <FaPen size={14} />
                 </button>
             </div>
+
             <div className="grid grid-cols-2 gap-4 text-sm">
                 {Object.entries(profile).map(([key, val]) => (
                     <div key={key}>
@@ -52,6 +78,7 @@ export default function ProfileSection() {
                     </div>
                 ))}
             </div>
+
             {open && (
                 <EditModal
                     title="Edit Profile"

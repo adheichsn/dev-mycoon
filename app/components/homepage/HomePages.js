@@ -1,6 +1,6 @@
+import ImageCarousel from "../ui/ImageCarousel";
 import Experience from "./Experience";
 import GameOverview from "./GameOverview";
-import ImageCarousel from "./ImageCarousel";
 
 export default function Home() {
     return (

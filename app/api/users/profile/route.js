@@ -34,10 +34,8 @@ export async function POST(req) {
 
     try {
         const body = await req.json();
-
         const { name, username, location, job_position, trex } = body;
 
-        // Validasi input
         if (typeof name !== 'string' || name.trim() === '' || typeof username !== 'string' || username.trim() === '') {
             return new Response(JSON.stringify({ error: "Name and username are required" }), { status: 400 });
         }
