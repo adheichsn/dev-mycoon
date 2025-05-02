@@ -1,15 +1,18 @@
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth-check";
+import { requireAdminFromToken } from "@/lib/auth-check";
 
-export async function GET() {
+// GET all users - Admin only
+export async function GET(req) {
     try {
-        const session = await requireAdmin();
+        const session = await requireAdminFromToken(req);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
         }
 
-        const [rows] = await db.query("SELECT id, name, email, role, username, location, job_position FROM users");
+        const [rows] = await db.query(
+            "SELECT id, name, email, role, username, location, job_position FROM users"
+        );
         return NextResponse.json(rows);
     } catch (error) {
         console.error("GET /api/users error:", error);
@@ -17,9 +20,11 @@ export async function GET() {
     }
 }
 
+
+// POST create new user - Admin only
 export async function POST(req) {
     try {
-        const session = await requireAdmin();
+        const session = await requireAdminFromToken(req);
         if (!session) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
         }

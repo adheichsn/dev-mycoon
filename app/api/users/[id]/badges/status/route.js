@@ -3,20 +3,25 @@ export const dynamic = 'force-dynamic';
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 
-export async function GET(req, context) {
-    const { id } = await context.params;
-    const userId = id;
+export async function GET(_req, { params }) {
+    const userId = params.id;
 
-    const [allBadges] = await db.query("SELECT * FROM badges");
-    const [userBadges] = await db.query(
-        "SELECT badge_id FROM user_badges WHERE user_id = ?", [userId]
-    );
+    try {
+        const [allBadges] = await db.query("SELECT * FROM badges");
+        const [userBadges] = await db.query(
+            "SELECT badge_id FROM user_badges WHERE user_id = ?", [userId]
+        );
 
-    const owned = new Set(userBadges.map(b => b.badge_id));
-    const result = allBadges.map(badge => ({
-        ...badge,
-        owned: owned.has(badge.id)
-    }));
+        const owned = new Set(userBadges.map(b => b.badge_id));
 
-    return NextResponse.json(result);
+        const result = allBadges.map(badge => ({
+            ...badge,
+            owned: owned.has(badge.id),
+        }));
+
+        return NextResponse.json(result);
+    } catch (error) {
+        console.error("GET /users/[id]/badges/status error:", error);
+        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    }
 }

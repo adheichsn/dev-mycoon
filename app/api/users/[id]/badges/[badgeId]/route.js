@@ -1,32 +1,28 @@
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { requireAdminFromToken } from "@/lib/auth-check";
 
-export async function DELETE(request, { params }) {
-    const userId = params.id;
-    const badgeId = params.badgeId;
+const session = await requireAdminFromToken(req);
+if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+}
 
-    if (!userId || !badgeId) {
-        return NextResponse.json({ error: "Missing user ID or badge ID" }, { status: 400 });
-    }
+export async function DELETE(req, { params }) {
+    const { id: userId, badgeId } = params;
 
     try {
-        const [existing] = await db.query(
-            "SELECT * FROM user_badges WHERE user_id = ? AND badge_id = ?",
-            [userId, badgeId]
-        );
-
-        if (existing.length === 0) {
-            return NextResponse.json({ error: "Badge not assigned to user" }, { status: 404 });
-        }
-
-        await db.query(
+        const [result] = await db.query(
             "DELETE FROM user_badges WHERE user_id = ? AND badge_id = ?",
             [userId, badgeId]
         );
 
-        return NextResponse.json({ message: "Badge removed successfully" }, { status: 200 });
-    } catch (err) {
-        console.error("DELETE /api/users/[id]/badges/[badgeId] error:", err);
+        if (result.affectedRows === 0) {
+            return NextResponse.json({ error: "Badge not found or not assigned" }, { status: 404 });
+        }
+
+        return NextResponse.json({ message: "Badge removed" });
+    } catch (error) {
+        console.error("DELETE /users/[id]/badges/[badgeId] error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

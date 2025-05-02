@@ -13,17 +13,11 @@ export const authOptions = {
             },
             async authorize(credentials) {
                 const [rows] = await db.query("SELECT * FROM users WHERE email = ?", [credentials.email]);
-
-                if (rows.length === 0) {
-                    throw new Error("User not found");
-                }
+                if (rows.length === 0) throw new Error("User not found");
 
                 const user = rows[0];
                 const isValid = await bcrypt.compare(credentials.password, user.password);
-
-                if (!isValid) {
-                    throw new Error("Invalid password");
-                }
+                if (!isValid) throw new Error("Invalid password");
 
                 return {
                     id: user.id,
@@ -35,13 +29,10 @@ export const authOptions = {
             },
         }),
     ],
-
     secret: process.env.NEXTAUTH_SECRET,
-
     session: {
         strategy: "jwt",
     },
-
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
@@ -51,10 +42,8 @@ export const authOptions = {
                 token.role = user.role;
                 token.profile_picture = user.profile_picture || null;
             }
-
             return token;
         },
-
         async session({ session, token }) {
             session.user.id = token.id;
             session.user.name = token.name;
@@ -64,12 +53,12 @@ export const authOptions = {
             return session;
         },
     },
-
     pages: {
         signIn: "/pages/login",
         error: "/error",
     },
 };
 
-export const GET = NextAuth(authOptions);
-export const POST = NextAuth(authOptions);
+const handler = NextAuth(authOptions);
+export const GET = handler;
+export const POST = handler;

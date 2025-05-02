@@ -1,10 +1,30 @@
 import { db } from "@/lib/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import jwt from "jsonwebtoken";
 
-export async function GET() {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+const JWT_SECRET = process.env.NEXTAUTH_SECRET;
+
+function extractToken(req) {
+    const authHeader = req.headers.get("authorization");
+    if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+    const token = authHeader.split(" ")[1];
+    return token;
+}
+
+async function getUserFromToken(req) {
+    const token = extractToken(req);
+    if (!token) return null;
+
+    try {
+        const decoded = jwt.verify(token, JWT_SECRET);
+        return decoded;
+    } catch (err) {
+        return null;
+    }
+}
+
+export async function GET(req) {
+    const user = await getUserFromToken(req);
+    if (!user) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
     }
 
@@ -13,7 +33,7 @@ export async function GET() {
             SELECT name, username, location, job_position, trex
             FROM users
             WHERE id = ?
-        `, [session.user.id]);
+        `, [user.id]);
 
         if (rows.length === 0) {
             return new Response(JSON.stringify({ error: "User not found" }), { status: 404 });
@@ -27,8 +47,8 @@ export async function GET() {
 }
 
 export async function POST(req) {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.id) {
+    const user = await getUserFromToken(req);
+    if (!user) {
         return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
     }
 
@@ -36,7 +56,7 @@ export async function POST(req) {
         const body = await req.json();
         const { name, username, location, job_position, trex } = body;
 
-        if (typeof name !== 'string' || name.trim() === '' || typeof username !== 'string' || username.trim() === '') {
+        if (!name || !username) {
             return new Response(JSON.stringify({ error: "Name and username are required" }), { status: 400 });
         }
 
@@ -44,7 +64,7 @@ export async function POST(req) {
             UPDATE users 
             SET name = ?, username = ?, location = ?, job_position = ?, trex = ?
             WHERE id = ?
-        `, [name.trim(), username.trim(), location || null, job_position || null, trex || null, session.user.id]);
+        `, [name.trim(), username.trim(), location || null, job_position || null, trex || null, user.id]);
 
         if (result.affectedRows === 0) {
             return new Response(JSON.stringify({ error: "User not found" }), { status: 404 });
