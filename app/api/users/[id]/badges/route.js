@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 
 // 🔹 GET all badges for a user
-export async function GET(req, { params }) {
+export async function GET(req, props) {
+    const params = await props.params;
     const { id: userId } = params;
 
     try {

@@ -2,7 +2,8 @@ import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { requireAdminFromToken } from "@/lib/auth-check";
 
-export async function DELETE(req, { params }) {
+export async function DELETE(req, props) {
+    const params = await props.params;
     const session = await requireAdminFromToken(req);
     if (!session) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });

@@ -16,7 +16,8 @@ export async function GET() {
     }
 }
 
-export async function PUT(req, { params }) {
+export async function PUT(req, props) {
+    const params = await props.params;
     const session = await requireAdmin(req);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 
@@ -33,7 +34,8 @@ export async function PUT(req, { params }) {
 }
 
 // delete user
-export async function DELETE(req, { params }) {
+export async function DELETE(req, props) {
+    const params = await props.params;
     const session = await requireAdmin(req);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 

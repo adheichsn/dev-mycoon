@@ -3,7 +3,8 @@ export const dynamic = 'force-dynamic';
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 
-export async function GET(_req, { params }) {
+export async function GET(_req, props) {
+    const params = await props.params;
     const userId = params.id;
 
     try {
