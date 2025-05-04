@@ -22,7 +22,8 @@ export async function GET(req, { params }) {
 
 // 🔹 POST assign badge by label
 export async function POST(req, { params }) {
-    const { id: userId } = params;
+    const { id } = await params;
+    const userId = id;
 
     try {
         const { badgeLabel } = await req.json();

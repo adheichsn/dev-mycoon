@@ -1,23 +1,37 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
-import { redirect } from "next/navigation";
-import DashboardClient from "./components/DashboardClient";
-import Footer from "../components/Footer";
+'use client';
 
-export default async function Dashboard() {
-    const session = await getServerSession(authOptions);
+import { useSession } from 'next-auth/react';
+import { useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import CircularProgress from '@mui/material/CircularProgress';
+import Sidebar from './components/Sidebar';
 
-    if (!session) redirect("/pages/login");
-    if (session.user.role !== "admin") redirect("/simulation");
+export default function DashboardLayout({ children }) {
+    const { data: session, status } = useSession();
+    const router = useRouter();
+
+    useEffect(() => {
+        if (status === 'unauthenticated') {
+            router.replace('/pages/login?unauthorized=true');
+        } else if (status === 'authenticated' && session.user.role !== 'admin') {
+            router.replace('/pages/login');
+        }
+    }, [status, session, router]);
+
+    if (status === 'loading' || (status === 'authenticated' && session.user.role !== 'admin')) {
+        return (
+            <div className="flex justify-center items-center min-h-screen">
+                <CircularProgress color="error" />
+            </div>
+        );
+    }
 
     return (
-        <div className="p-6">
-            <h1 className="text-2xl font-bold mb-4">
-                DashboardPages - Welcome Admin {session.user.name}
-            </h1>
-            <DashboardClient />
-
-            <Footer />
+        <>
+        <div className="flex min-h-screen bg-[#F2F2F2]">
+            <Sidebar />
+            <main className="flex-1 p-6">{children}</main>
         </div>
+        </>
     );
 }

@@ -30,7 +30,7 @@ export default function ProfilePages() {
             <div className="max-w-5xl mx-auto py-10 px-4">
                 {/* Tab Navigation */}
                 <div className="flex space-x-6 mb-6 text-sm font-medium">
-                    {['profile', 'contact', 'achievement'].map((item) => (
+                    {['profile', 'achievement'].map((item) => (
                         <button
                             key={item}
                             onClick={() => setTab(item)}

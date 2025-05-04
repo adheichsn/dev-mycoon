@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 
 export const authOptions = {
     providers: [
@@ -29,10 +30,12 @@ export const authOptions = {
             },
         }),
     ],
+
     secret: process.env.NEXTAUTH_SECRET,
     session: {
         strategy: "jwt",
     },
+
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
@@ -41,18 +44,36 @@ export const authOptions = {
                 token.email = user.email;
                 token.role = user.role;
                 token.profile_picture = user.profile_picture || null;
+
+                // Tambahkan token JWT custom
+                token.token = jwt.sign(
+                    {
+                        id: user.id,
+                        name: user.name,
+                        email: user.email,
+                        role: user.role,
+                    },
+                    process.env.NEXTAUTH_SECRET,
+                    { expiresIn: "3d" }
+                );
             }
+
             return token;
         },
+
         async session({ session, token }) {
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
+            session.user.token = token.token;
+            session.token = token;
+            session.token = jwt.sign(token, process.env.NEXTAUTH_SECRET);
             return session;
         },
     },
+
     pages: {
         signIn: "/pages/login",
         error: "/error",

@@ -3,6 +3,7 @@
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { getSession } from "next-auth/react";
 import Image from "next/image";
 
 const feedbackData = [
@@ -31,9 +32,15 @@ export default function FeedbackPage() {
     const handlePost = async (e) => {
         e.preventDefault();
 
+        const session = await getSession();
+        const token = session?.token;
+
         const res = await fetch("/api/feedback", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+            },
             body: JSON.stringify({
                 message: description,
                 rating: feedbackRating,

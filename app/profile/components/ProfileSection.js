@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { getSession } from 'next-auth/react';
 import EditModal from '../modal/EditModal';
 import { FaPen } from 'react-icons/fa';
 import CircularProgress from '@mui/material/CircularProgress';
@@ -10,40 +11,61 @@ export default function ProfileSection() {
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const fetchProfile = async () => {
-            try {
-                const res = await fetch('/api/users/profile');
-                const data = await res.json();
-                console.log('PROFILE DATA:', data);
-                setProfile(data);
-            } catch (err) {
-                console.error('Gagal fetch profile:', err);
-            } finally {
-                setLoading(false);
-            }
-        };
+    const fetchProfile = async () => {
+        try {
+            const session = await getSession();
+            const token = session?.user?.token;
 
+            const res = await fetch('/api/users/profile', {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+
+            const data = await res.json();
+            if (res.ok) {
+                setProfile(data);
+            } else {
+                console.error('Gagal ambil profile:', data.error);
+            }
+        } catch (err) {
+            console.error('Gagal fetch profile:', err);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    useEffect(() => {
         fetchProfile();
     }, []);
 
     const handleSave = async (updatedData) => {
         try {
-            await fetch('/api/users/profile', {
+            const session = await getSession();
+            const token = session?.user?.token;
+
+            const res = await fetch('/api/users/profile', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${token}`,
+                },
                 body: JSON.stringify(updatedData),
             });
 
-            setProfile(updatedData);
-            setOpen(false);
-            window.location.reload(); // Refresh tampilan
+            if (res.ok) {
+                setProfile(updatedData);
+                setOpen(false);
+                window.location.reload();
+            } else {
+                const err = await res.json();
+                console.error('Gagal update profile:', err.error);
+            }
         } catch (err) {
             console.error('Gagal update profile:', err);
         }
     };
 
-    // Saat loading
     if (loading) {
         return (
             <div className="flex justify-center items-center h-[50vh]">
@@ -52,7 +74,6 @@ export default function ProfileSection() {
         );
     }
 
-    // Saat profile gagal dimuat
     if (!profile || typeof profile !== 'object') {
         return (
             <div className="text-center text-red-500 mt-10">

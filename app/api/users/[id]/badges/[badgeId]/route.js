@@ -2,12 +2,12 @@ import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { requireAdminFromToken } from "@/lib/auth-check";
 
-const session = await requireAdminFromToken(req);
-if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
-}
-
 export async function DELETE(req, { params }) {
+    const session = await requireAdminFromToken(req);
+    if (!session) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
     const { id: userId, badgeId } = params;
 
     try {

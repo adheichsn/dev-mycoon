@@ -8,11 +8,13 @@ export default withAuth({
         authorized: ({ token, req }) => {
             const { pathname } = req.nextUrl;
 
-            // Cek login dulu
             if (!token) return false;
 
-            // Hanya allow akses ke /dashboard jika role = 'admin'
             if (pathname.startsWith("/dashboard") && token.role !== "admin") {
+                return false;
+            }
+
+            if (pathname.startsWith("/simulation") && token.role !== "user") {
                 return false;
             }
 
@@ -22,5 +24,5 @@ export default withAuth({
 });
 
 export const config = {
-    matcher: ["/dashboard"],
+    matcher: ["/dashboard", "/simulation"],
 };

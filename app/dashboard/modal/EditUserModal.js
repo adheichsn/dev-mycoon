@@ -1,51 +1,124 @@
-'use client';
-import { useState } from "react";
+"use client";
 
-export default function EditUserModal({ user, onClose, onSaved }) {
+import { useState, useEffect } from "react";
+import {
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    Button,
+    TextField,
+    MenuItem,
+    Stack,
+} from "@mui/material";
+import { useNotification } from "@/app/context/NotificationContext";
+import UserBadgeList from "../components/UserBadgeList";
+
+export default function EditUserModal({ user, onClose, onUpdate }) {
+    const { showNotification } = useNotification();
     const [formData, setFormData] = useState({
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        username: user.username || '',
-        location: user.location || '',
-        job_position: user.job_position || ''
+        name: "",
+        username: "",
+        location: "",
+        job_position: "",
+        role: "user",
     });
 
+    useEffect(() => {
+        if (user) {
+            setFormData({
+                name: user.name || "",
+                username: user.username || "",
+                location: user.location || "",
+                job_position: user.job_position || "",
+                role: user.role || "user",
+            });
+        }
+    }, [user]);
+
     const handleChange = (e) => {
-        setFormData(prev => ({ ...prev, [e.target.name]: e.target.value }));
+        const { name, value } = e.target;
+        setFormData((prev) => ({ ...prev, [name]: value }));
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        await fetch(`/api/users/${user.id}`, {
+
+        const res = await fetch(`/api/users/${user.id}`, {
             method: "PUT",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(formData)
+            body: JSON.stringify(formData),
         });
-        onSaved(); // Refresh user list
-        onClose(); // Close modal
+
+        if (res.ok) {
+            onUpdate();
+            showNotification("User updated successfully!", "success");
+            onClose();
+        } else {
+            const error = await res.json();
+            showNotification("Failed to update user: " + error.message, "error");
+        }
     };
 
+    if (!user) return null;
+
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div className="bg-white p-6 rounded-md w-full max-w-md">
-                <h2 className="text-lg font-semibold mb-4">Edit User</h2>
-                <form onSubmit={handleSubmit} className="space-y-3">
-                    <input name="name" value={formData.name} onChange={handleChange} className="w-full p-2 border" placeholder="Name" />
-                    <input name="email" value={formData.email} onChange={handleChange} className="w-full p-2 border" placeholder="Email" />
-                    <input name="username" value={formData.username} onChange={handleChange} className="w-full p-2 border" placeholder="Username" />
-                    <input name="location" value={formData.location} onChange={handleChange} className="w-full p-2 border" placeholder="Location" />
-                    <input name="job_position" value={formData.job_position} onChange={handleChange} className="w-full p-2 border" placeholder="Job Position" />
-                    <select name="role" value={formData.role} onChange={handleChange} className="w-full p-2 border">
-                        <option value="user">User</option>
-                        <option value="admin">Admin</option>
-                    </select>
-                    <div className="flex justify-end gap-2 pt-2">
-                        <button type="button" onClick={onClose} className="px-4 py-2 bg-gray-400 text-white rounded">Cancel</button>
-                        <button type="submit" className="px-4 py-2 bg-blue-600 text-white rounded">Save</button>
-                    </div>
-                </form>
-            </div>
-        </div>
+        <Dialog open={!!user} onClose={onClose} maxWidth="sm" fullWidth>
+            <form onSubmit={handleSubmit}>
+                <DialogTitle>Edit User</DialogTitle>
+                <DialogContent>
+                    <Stack spacing={2} mt={1}>
+                        <TextField
+                            label="Name"
+                            name="name"
+                            value={formData.name}
+                            onChange={handleChange}
+                            required
+                            fullWidth
+                        />
+                        <TextField
+                            label="Username"
+                            name="username"
+                            value={formData.username}
+                            onChange={handleChange}
+                            fullWidth
+                        />
+                        <TextField
+                            label="Location"
+                            name="location"
+                            value={formData.location}
+                            onChange={handleChange}
+                            fullWidth
+                        />
+                        <TextField
+                            label="Job Position"
+                            name="job_position"
+                            value={formData.job_position}
+                            onChange={handleChange}
+                            fullWidth
+                        />
+                        <TextField
+                            label="Role"
+                            name="role"
+                            value={formData.role}
+                            onChange={handleChange}
+                            select
+                            fullWidth
+                        >
+                            <MenuItem value="user">User</MenuItem>
+                            <MenuItem value="admin">Admin</MenuItem>
+                        </TextField>
+                    </Stack>
+
+                    {/* Badge Section */}
+                    <UserBadgeList userId={user.id} onChange={onUpdate} />
+                </DialogContent>
+
+                <DialogActions>
+                    <Button onClick={onClose} color="inherit">Cancel</Button>
+                    <Button type="submit" variant="contained" color="primary">Save</Button>
+                </DialogActions>
+            </form>
+        </Dialog>
     );
 }

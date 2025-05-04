@@ -9,7 +9,7 @@ module.exports = {
     theme: {
         extend: {
             fontFamily: {
-                jakarta: "var(--font-plus-jakarta)",
+                sans: ["Plus Jakarta Sans", "sans-serif"],
             },
         },
     },
