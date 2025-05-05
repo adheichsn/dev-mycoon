@@ -14,9 +14,9 @@ export default withAuth({
                 return false;
             }
 
-            if (pathname.startsWith("/simulation") && token.role !== "user") {
-                return false;
-            }
+            // if (pathname.startsWith("/simulation") && token.role !== "user") {
+            //     return false;
+            // }
 
             return true;
         },

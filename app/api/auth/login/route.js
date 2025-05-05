@@ -22,7 +22,7 @@ export async function POST(req) {
             return new Response(JSON.stringify({ message: "Invalid credentials" }), { status: 401 });
         }
 
-        const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: "1h" });
+        const token = jwt.sign({ id: user.id, email: user.email }, JWT_SECRET, { expiresIn: "3d" });
 
         return new Response(JSON.stringify({ message: "Login successful", token }), { status: 200 });
     } catch (error) {

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import bcrypt from "bcryptjs"; // Optional jika POST dipakai untuk create user
+import bcrypt from "bcryptjs";
 
 // GET all users - Admin only
 export async function GET(req) {
@@ -14,10 +14,10 @@ export async function GET(req) {
         }
 
         const [rows] = await db.query(
-            "SELECT id, name, email, role, username, location, job_position FROM users"
+            "SELECT id, name, email, role, username, location, job_position, trex FROM users"
         );
 
-        return NextResponse.json(rows); // ← langsung kirim array
+        return NextResponse.json(rows);
     } catch (error) {
         console.error("GET /api/users error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

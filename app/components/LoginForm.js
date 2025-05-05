@@ -7,10 +7,13 @@ import Link from "next/link";
 import Image from "next/image";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
+import Visibility from "@mui/icons-material/Visibility";
+import VisibilityOff from "@mui/icons-material/VisibilityOff";
 
 export default function LoginForm() {
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
+    const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState(false);
     const [message, setMessage] = useState("");
@@ -47,7 +50,7 @@ export default function LoginForm() {
     };
 
     return (
-        <div className="flex justify-center items-center h-screen bg-[#F2F2F2]">
+        <div className="flex justify-center items-center h-screen bg-[#F2F2F2] px-4">
             <Snackbar
                 open={open}
                 autoHideDuration={4000}
@@ -61,45 +64,60 @@ export default function LoginForm() {
 
             <form
                 onSubmit={handleSubmit}
-                className="bg-white p-8 rounded-lg shadow-lg w-96 border-t-4 border-[#1F2754]"
+                className="bg-white px-8 py-10 rounded-lg shadow-md w-[430px] border border-gray-100"
             >
-                <Link href={"/pages/login"}>
-                    <Image
-                        src={"/image/corpu.png"}
-                        alt="Telkom Indonesia"
-                        width={220}
-                        height={50}
-                        className="mx-auto mb-6"
-                    />
-                </Link>
-                <h2 className="text-xl font-bold text-center text-[#2996A3] mb-6">Sign in Your Account</h2>
+                <div className="flex justify-center mb-6">
+                    <Image src="/image/corpu.png" alt="Telkom Indonesia" width={200} height={50} />
+                </div>
+
+                <div className="bg-blue-50 text-sm text-gray-700 p-4 rounded mb-6">
+                    <strong>Halo, selamat datang kembali</strong><br />
+                    Masukkan Email dan password untuk mengakses akun anda
+                </div>
+
                 <div className="mb-4">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
                     <input
                         type="email"
-                        placeholder="Email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#2599A6]"
+                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
                     />
                 </div>
-                <div className="mb-6">
+
+                <div className="mb-6 relative">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
                     <input
-                        type="password"
-                        placeholder="Password"
+                        type={showPassword ? "text" : "password"}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
                         required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-[#2599A6]"
+                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
                     />
+                    <span
+                        className="absolute right-3 top-[38px] cursor-pointer text-gray-500"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                    >
+                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                    </span>
                 </div>
+
                 <button
                     type="submit"
                     disabled={loading}
-                    className="w-full bg-[#2996A3] text-white py-2 rounded hover:bg-[#1F2754] transition duration-200 font-semibold"
+                    className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold"
                 >
-                    {loading ? "Signing in..." : "Sign In"}
+                    {loading ? "Memproses..." : "Masuk"}
                 </button>
+
+
+                <p className="text-sm text-center text-gray-500 mt-6">
+                    Belum punya akun?{" "}
+                    <Link href="/pages/register" className="text-red-600 font-medium hover:underline hover:text-red-700">
+                        Buat akun disini.
+                    </Link>
+                </p>
             </form>
         </div>
     );

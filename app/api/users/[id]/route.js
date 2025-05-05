@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/middleware/auth"; // ✅ perhatikan path-nya
+import { requireAdmin } from "@/lib/middleware/auth";
 
 
 export async function GET() {
@@ -22,13 +22,17 @@ export async function PUT(req, props) {
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 
     const { id } = params;
-    const { name, email, role, username, location, job_position } = await req.json();
 
-    await db.query(`
+    const { name, email, role, username, location, job_position, trex } = await req.json();
+
+    await db.query(
+        `
         UPDATE users 
-        SET name = ?, email = ?, role = ?, username = ?, location = ?, job_position = ?
+        SET name = ?, email = ?, role = ?, username = ?, location = ?, job_position = ?, trex = ?
         WHERE id = ?
-    `, [name, email, role, username, location, job_position, id]);
+        `,
+        [name, email, role, username, location, job_position, trex, id]
+    );
 
     return NextResponse.json({ message: "User updated" });
 }

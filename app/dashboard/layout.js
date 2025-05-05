@@ -1,14 +1,20 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
-import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import CircularProgress from '@mui/material/CircularProgress';
 import Sidebar from './components/Sidebar';
+import AppBar from './components/Appbar';
 
 export default function DashboardLayout({ children }) {
     const { data: session, status } = useSession();
     const router = useRouter();
+    const [mobileOpen, setMobileOpen] = useState(false);
+
+    const handleDrawerToggle = () => {
+        setMobileOpen(!mobileOpen);
+    };
 
     useEffect(() => {
         if (status === 'unauthenticated') {
@@ -27,11 +33,12 @@ export default function DashboardLayout({ children }) {
     }
 
     return (
-        <>
         <div className="flex min-h-screen bg-[#F2F2F2]">
-            <Sidebar />
-            <main className="flex-1 p-6">{children}</main>
+            <Sidebar mobileOpen={mobileOpen} handleDrawerToggle={handleDrawerToggle} />
+            <div className="flex-1 flex flex-col">
+                <AppBar handleDrawerToggle={handleDrawerToggle} />
+                <main className="mt-[64px] p-6">{children}</main>
+            </div>
         </div>
-        </>
     );
 }

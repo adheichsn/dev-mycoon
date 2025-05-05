@@ -10,10 +10,13 @@ import {
     ListItemIcon,
     ListItemText,
     Toolbar,
-    Typography,
-    Box,
     Divider,
+    Box,
+    Typography,
+    useMediaQuery,
+    useTheme,
 } from "@mui/material";
+import DashboardIcon from '@mui/icons-material/Dashboard';
 import GroupIcon from "@mui/icons-material/Group";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import FeedbackIcon from "@mui/icons-material/Feedback";
@@ -24,71 +27,83 @@ import { signOut } from "next-auth/react";
 const drawerWidth = 240;
 
 const menu = [
+    { label: "Dashboard", href: "/dashboard", icon: <DashboardIcon /> },
     { label: "Users", href: "/dashboard/users", icon: <GroupIcon /> },
     { label: "Badges", href: "/dashboard/badges", icon: <EmojiEventsIcon /> },
     { label: "Feedback", href: "/dashboard/feedback", icon: <FeedbackIcon /> },
     { label: "Profile", href: "/profile", icon: <AccountCircleIcon /> },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ mobileOpen, handleDrawerToggle }) {
     const pathname = usePathname();
+    const theme = useTheme();
+    const isDesktop = useMediaQuery(theme.breakpoints.up("md"));
 
-    return (
-        <Drawer
-            variant="permanent"
-            sx={{
-                width: drawerWidth,
-                flexShrink: 0,
-                [`& .MuiDrawer-paper`]: {
-                    width: drawerWidth,
-                    boxSizing: "border-box",
-                    backgroundColor: "#1F2754",
-                    color: "white",
-                    display: "flex",
-                    flexDirection: "column",
-                    justifyContent: "space-between",
-                },
-            }}
-        >
-            {/* TOP: Title + Menu */}
+    const drawerContent = (
+        <Box className="h-full flex flex-col justify-between py-2 bg-white text-black">
+            {/* Logo */}
             <Box>
-                <Toolbar>
-                    <Typography variant="h6" noWrap>
-                        Admin Panel
+                <Box className="px-4 mb-4">
+                    <Typography variant="h6" className="font-bold tracking-tight">
+                        <span className="text-gray-700">Telkom</span>{" "}
+                        <span className="text-blue-500">Inno</span>
+                        <span className="text-gray-700">Cent</span>
                     </Typography>
-                </Toolbar>
+                </Box>
+
+                {/* Navigation Menu */}
                 <List>
-                    {menu.map((item) => (
-                        <ListItem key={item.href} disablePadding>
-                            <ListItemButton
-                                component={Link}
-                                href={item.href}
-                                selected={pathname === item.href}
-                                sx={{
-                                    "&.Mui-selected": {
-                                        backgroundColor: "#2C3B78",
+                    {menu.map((item) => {
+                        const isActive = pathname === item.href;
+                        return (
+                            <ListItem key={item.href} disablePadding sx={{ px: 1.5, py: 1 }}>
+                                <ListItemButton
+                                    component={Link}
+                                    href={item.href}
+                                    selected={isActive}
+                                    sx={{
+                                        borderRadius: "10px",
+                                        backgroundColor: isActive ? "#E0ECFF" : "transparent",
+                                        color: isActive ? "#1976d2" : "#333",
                                         "&:hover": {
-                                            backgroundColor: "#334080",
+                                            backgroundColor: "#E0ECFF",
+                                            color: "#1976d2",
                                         },
-                                    },
-                                    "&:hover": {
-                                        backgroundColor: "#2C3B78",
-                                    },
-                                }}
-                            >
-                                <ListItemIcon sx={{ color: "inherit" }}>{item.icon}</ListItemIcon>
-                                <ListItemText primary={item.label} />
-                            </ListItemButton>
-                        </ListItem>
-                    ))}
+                                    }}
+                                >
+                                    <ListItemIcon
+                                        sx={{
+                                            color: isActive ? "#1976d2" : "#666",
+                                        }}
+                                    >
+                                        {item.icon}
+                                    </ListItemIcon>
+                                    <ListItemText primary={item.label} />
+                                </ListItemButton>
+                            </ListItem>
+                        );
+                    })}
                 </List>
             </Box>
 
+            {/* Logout Section */}
             <Box>
-                <Divider sx={{ borderColor: "#3C4A93" }} />
+                <Divider />
                 <List>
                     <ListItem disablePadding>
-                        <ListItemButton onClick={() => signOut({ callbackUrl: "/" })}>
+                        <ListItemButton
+                            onClick={() => signOut({ callbackUrl: "/" })}
+                            sx={{
+                                borderRadius: "10px",
+                                color: "#333",
+                                mx: 1.5,
+                                mt: 1,
+                                "&:hover": {
+                                    backgroundColor: "#ffebee",
+                                    color: "#d32f2f",
+                                },
+                            }}
+                        >
                             <ListItemIcon sx={{ color: "inherit" }}>
                                 <LogoutIcon />
                             </ListItemIcon>
@@ -97,6 +112,51 @@ export default function Sidebar() {
                     </ListItem>
                 </List>
             </Box>
-        </Drawer>
+        </Box>
+    );
+
+    return (
+        <>
+            {/* Mobile Drawer */}
+            {!isDesktop && (
+                <Drawer
+                    variant="temporary"
+                    open={mobileOpen}
+                    onClose={handleDrawerToggle}
+                    ModalProps={{ keepMounted: true }}
+                    sx={{
+                        "& .MuiDrawer-paper": {
+                            width: drawerWidth,
+                            backgroundColor: "#fff",
+                            color: "black",
+                            borderRight: "1px solid #e0e0e0",
+                        },
+                    }}
+                >
+                    {drawerContent}
+                </Drawer>
+            )}
+
+            {/* Desktop Permanent Drawer */}
+            {isDesktop && (
+                <Drawer
+                    variant="permanent"
+                    sx={{
+                        width: drawerWidth,
+                        flexShrink: 0,
+                        "& .MuiDrawer-paper": {
+                            width: drawerWidth,
+                            boxSizing: "border-box",
+                            backgroundColor: "#fff",
+                            color: "black",
+                            borderRight: "1px solid #e0e0e0",
+                        },
+                    }}
+                    open
+                >
+                    {drawerContent}
+                </Drawer>
+            )}
+        </>
     );
 }

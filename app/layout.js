@@ -1,14 +1,12 @@
 import "./globals.css";
 import Providers from "./providers";
+import { Nunito_Sans } from "next/font/google";
 
-import { Plus_Jakarta_Sans } from "next/font/google";
-
-const plusJakartaSans = Plus_Jakarta_Sans({
+const nunitoSans = Nunito_Sans({
   subsets: ["latin"],
   weight: ["400", "700"],
-  variable: "--font-plus-jakarta",
+  variable: "--font-nunito-sans",
 });
-
 
 export const metadata = {
   title: "Game Based Learning",
@@ -17,8 +15,8 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
-      <body className={`${plusJakartaSans.variable} antialiased`}>
+    <html lang="en" className={nunitoSans.variable}>
+      <body className="font-sans antialiased">
         <Providers>{children}</Providers>
       </body>
     </html>

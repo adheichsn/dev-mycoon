@@ -1,0 +1,213 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import EditUserModal from "../modal/EditUserModal";
+import ConfirmDeleteDialog from "../modal/ConfirmDeleteDialog";
+import Snackbar from "@mui/material/Snackbar";
+import Alert from "@mui/material/Alert";
+import IconButton from "@mui/material/IconButton";
+import DeleteIcon from "@mui/icons-material/Delete";
+import EditIcon from "@mui/icons-material/Edit";
+import AddCircleIcon from "@mui/icons-material/AddCircle";
+import { DataGrid } from "@mui/x-data-grid";
+import AssignBadgeModal from "../modal/AssignBadgeModal";
+
+export default function UserManagementPage() {
+    const [users, setUsers] = useState([]);
+    const [selectedUser, setSelectedUser] = useState(null);
+    const [deleteUser, setDeleteUser] = useState(null);
+    const [snackbar, setSnackbar] = useState({
+        open: false,
+        message: "",
+        severity: "success",
+    });
+    const [assignTarget, setAssignTarget] = useState(null);
+
+    const fetchUsers = async () => {
+        const res = await fetch("/api/users", { credentials: "include" });
+        const data = await res.json();
+
+        const usersWithBadges = await Promise.all(
+            data.map(async (user) => {
+                const badgeRes = await fetch(`/api/users/${user.id}/badges`);
+                const badges = await badgeRes.json();
+                return { ...user, badges };
+            })
+        );
+
+        if (Array.isArray(usersWithBadges)) setUsers(usersWithBadges);
+    };
+
+    useEffect(() => {
+        fetchUsers();
+    }, []);
+
+    const confirmDelete = async () => {
+        const res = await fetch(`/api/users/${deleteUser.id}`, {
+            method: "DELETE",
+        });
+
+        if (res.ok) {
+            setUsers((prev) => prev.filter((u) => u.id !== deleteUser.id));
+            showSnackbar("User deleted", "success");
+        } else {
+            let err = {};
+            try {
+                const contentType = res.headers.get("content-type");
+                if (contentType && contentType.includes("application/json")) {
+                    err = await res.json();
+                }
+            } catch (e) {
+                console.warn("Response JSON parse failed:", e);
+            }
+            showSnackbar("Failed to delete user: " + (err.error || "Unknown error"), "error");
+        }
+
+        setDeleteUser(null);
+    };
+
+
+    const showSnackbar = (message, severity) => {
+        setSnackbar({ open: true, message, severity });
+    };
+
+    const columns = [
+        { field: "name", headerName: "Name", flex: 1 },
+        { field: "email", headerName: "Email", flex: 1.5 },
+        { field: "role", headerName: "Role", flex: 1 },
+        { field: "username", headerName: "Username", flex: 1 },
+        { field: "location", headerName: "Location", flex: 1 },
+        { field: "job_position", headerName: "Job Position", flex: 1 },
+        {
+            field: "trex",
+            headerName: "Trex",
+            flex: 1,
+            renderCell: (params) =>
+                params.value !== null && params.value !== undefined ? (
+                    <span>{params.value}</span>
+                ) : (
+                    <span className="text-gray-400 italic">N/A</span>
+                ),
+        },
+        {
+            field: "badges",
+            headerName: "Badges",
+            flex: 2,
+            renderCell: (params) => (
+                <div className="flex flex-wrap gap-1 max-w-full overflow-hidden">
+                    {(params.row.badges || []).map((badge) => (
+                        <span
+                            key={badge.id}
+                            className="bg-green-100 text-green-800 text-xs px-2 py-1 rounded"
+                        >
+                            {badge.label}
+                        </span>
+                    ))}
+                </div>
+            ),
+        },
+        {
+            field: "actions",
+            headerName: "Actions",
+            flex: 1,
+            sortable: false,
+            renderCell: (params) => (
+                <div className="flex gap-1">
+                    <IconButton
+                        size="small"
+                        onClick={() => setSelectedUser(params.row)}
+                        color="primary"
+                    >
+                        <EditIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                        size="small"
+                        onClick={() => setDeleteUser(params.row)}
+                        color="error"
+                    >
+                        <DeleteIcon fontSize="small" />
+                    </IconButton>
+                    <IconButton
+                        size="small"
+                        onClick={() => setAssignTarget(params.row)}
+                        color="success"
+                    >
+                        <AddCircleIcon fontSize="small" />
+                    </IconButton>
+                </div>
+            ),
+        },
+    ];
+
+    return (
+        <div className="p-4">
+            <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
+
+            <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
+                <div style={{ minWidth: "768px", height: 480 }}>
+                    <DataGrid
+                        rows={users}
+                        columns={columns}
+                        getRowId={(row) => row.id}
+                        pageSize={10}
+                        rowsPerPageOptions={[10, 25, 50]}
+                        disableSelectionOnClick
+                        sx={{
+                            fontFamily: "inherit",
+                            fontSize: 14,
+                            "& .MuiDataGrid-columnHeaders": {
+                                backgroundColor: "#f8f9fa",
+                            },
+                            "& .MuiDataGrid-cell": {
+                                lineHeight: "1.5rem",
+                            },
+                        }}
+                    />
+                </div>
+            </div>
+
+            <p className="text-sm text-gray-500 mt-2 md:hidden">
+                Geser tabel ke kanan untuk melihat lebih banyak kolom →
+            </p>
+
+            {selectedUser && (
+                <EditUserModal
+                    user={selectedUser}
+                    onClose={() => setSelectedUser(null)}
+                    onUpdate={fetchUsers}
+                />
+            )}
+
+            {deleteUser && (
+                <ConfirmDeleteDialog
+                    open={!!deleteUser}
+                    onClose={() => setDeleteUser(null)}
+                    onConfirm={confirmDelete}
+                    user={deleteUser}
+                />
+            )}
+
+            {assignTarget && (
+                <AssignBadgeModal
+                    user={assignTarget}
+                    onClose={() => setAssignTarget(null)}
+                    onAssigned={fetchUsers}
+                />
+            )}
+
+            <Snackbar
+                open={snackbar.open}
+                autoHideDuration={3000}
+                onClose={() => setSnackbar({ ...snackbar, open: false })}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+            >
+                <Alert
+                    severity={snackbar.severity}
+                    onClose={() => setSnackbar({ ...snackbar, open: false })}
+                >
+                    {snackbar.message}
+                </Alert>
+            </Snackbar>
+        </div>
+    );
+}
