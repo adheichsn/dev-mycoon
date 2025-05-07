@@ -39,7 +39,7 @@ export default function LoginForm() {
         e.preventDefault();
         setLoading(true);
 
-        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email); // Email validation
         if (!isValidEmail) {
             setMessage("Invalid email format. Please use a valid email address.");
             setType("error");
@@ -60,7 +60,7 @@ export default function LoginForm() {
             redirect: false,
             email,
             password,
-            callbackUrl: "/simulation", // fallback jika tidak ada role
+            callbackUrl: "/simulation", // Default callback if role is not set
         });
 
         if (res?.error) {
@@ -71,15 +71,15 @@ export default function LoginForm() {
             return;
         }
 
-        // Tunggu session tersedia
+        // Check session to ensure role-based redirect after login
         const checkSession = async (tries = 5) => {
             const session = await getSession();
             console.log("Session fetched:", session);
 
             const role = session?.user?.role;
-            const token = session?.user?.token; // Access token here
+            const token = session?.user?.token;
 
-            console.log("Token in middleware:", token); // Now inside the checkSession function
+            console.log("Token in middleware:", token);
 
             if (role === "admin") {
                 router.push("/dashboard");
@@ -88,7 +88,6 @@ export default function LoginForm() {
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                // fallback if role is still empty
                 setMessage("Session incomplete. Redirecting to simulation.");
                 setType("warning");
                 setOpen(true);
@@ -99,9 +98,7 @@ export default function LoginForm() {
         };
 
         checkSession();
-
     };
-
 
     return (
         <div className="flex min-h-screen">
