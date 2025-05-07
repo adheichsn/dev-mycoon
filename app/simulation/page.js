@@ -1,3 +1,5 @@
+import Footer from "../components/Footer";
+import Navbar from "../components/Navbar";
 import SimulationPages from "./SimulationPage";
 
 export const metadata = {
@@ -6,8 +8,12 @@ export const metadata = {
 
 export default function page() {
     return (
-        <div className="">
-            <SimulationPages />
+        <div>
+            <Navbar />
+            <div className="min-h-screen">
+                <SimulationPages />
+            </div>
+            <Footer />
         </div>
     )
 }

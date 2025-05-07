@@ -66,7 +66,10 @@ export default function LoginForm() {
         // Tunggu sampai session siap
         const checkSession = async (tries = 5) => {
             const session = await getSession();
+            console.log(session); // Log session untuk memverifikasi isi session
+
             const role = session?.user?.role;
+            console.log(role); // Log role untuk memastikan nilai yang diterima
 
             if (role) {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
