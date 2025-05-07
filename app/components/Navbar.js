@@ -18,10 +18,10 @@ export default function Navbar() {
                 {/* Logo */}
                 <Link href="/" className="flex items-center space-x-3 rtl:space-x-reverse">
                     <Image
-                        src="/image/mdl.png"
-                        width={150}
-                        height={150}
-                        alt="myDigiLearn Logo"
+                        src="/image/zendo-logo.png"
+                        width={130}
+                        height={130}
+                        alt="zendo Logo"
                         priority
                     />
                 </Link>
@@ -79,10 +79,10 @@ export default function Navbar() {
                             </>
                         ) : (
                             <>
-                                <Link href="/pages/register" className="text-red-700 border border-red-700 hover:bg-red-700 hover:text-white focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-4 py-2 transition-all mb-2 md:mb-0">
+                                <Link href="/pages/register" className="text-red-700 border border-red-700 hover:bg-red-700 hover:text-white focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-base px-4 py-2 transition-all mb-2 md:mb-0">
                                     Register
                                 </Link>
-                                <Link href="/pages/login" className="text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-sm px-4 py-2 transition-all">
+                                <Link href="/pages/login" className="text-white bg-red-700 hover:bg-red-800 focus:ring-4 focus:outline-none focus:ring-red-300 font-medium rounded-lg text-base px-4 py-2 transition-all">
                                     Login
                                 </Link>
                             </>

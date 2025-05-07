@@ -69,7 +69,141 @@ export default function RegisterForm() {
     };
 
     return (
-        <div className="flex justify-center items-center h-screen bg-[#F2F2F2] px-4">
+        <div className="flex h-screen">
+            {/* Left side - Form */}
+            <div className="w-1/2 bg-white flex items-center justify-center">
+                <form
+                    onSubmit={handleSubmit}
+                    className="w-full max-w-md p-8"
+                >
+                    <div className="flex justify-center mb-6">
+                        <Link href="/">
+                            <Image src="/image/mdl.png" alt="Logo" width={300} height={100} />
+                        </Link>
+                    </div>
+
+                    <h2 className="text-xl font-bold text-center mb-2">Ready to learn something new?</h2>
+                    <p className="text-center text-sm text-gray-500 mb-6">
+                        Create your account and begin your personal growth journey.
+                    </p>
+
+                    <div className="mb-4">
+                        <label className="block text-sm font-medium text-gray-700">Name</label>
+                        <input
+                            type="text"
+                            name="name"
+                            value={formData.name}
+                            onChange={handleChange}
+                            required
+                            className="w-full px-4 py-2 border rounded border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600"
+                        />
+                    </div>
+
+                    <div className="mb-4">
+                        <label className="block text-sm font-medium text-gray-700">Email</label>
+                        <input
+                            type="email"
+                            name="email"
+                            value={formData.email}
+                            onChange={handleChange}
+                            required
+                            className="w-full px-4 py-2 border rounded border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600"
+                        />
+                    </div>
+
+                    <div className="mb-4 relative">
+                        <label className="block text-sm font-medium text-gray-700">Password</label>
+                        <input
+                            type={showPassword ? "text" : "password"}
+                            name="password"
+                            value={formData.password}
+                            onChange={handleChange}
+                            required
+                            className="w-full px-4 py-2 border rounded border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600"
+                        />
+                        <span
+                            className="absolute right-3 top-9 text-gray-500 cursor-pointer"
+                            onClick={() => setShowPassword(!showPassword)}
+                        >
+                            {showPassword ? <VisibilityOff /> : <Visibility />}
+                        </span>
+                    </div>
+
+                    <div className="mb-4 relative">
+                        <label className="block text-sm font-medium text-gray-700">Confirm your Password</label>
+                        <input
+                            type={showConfirm ? "text" : "password"}
+                            name="confirmPassword"
+                            value={formData.confirmPassword}
+                            onChange={handleChange}
+                            required
+                            className="w-full px-4 py-2 border rounded border-gray-300 focus:outline-none focus:ring-2 focus:ring-red-600"
+                        />
+                        <span
+                            className="absolute right-3 top-9 text-gray-500 cursor-pointer"
+                            onClick={() => setShowConfirm(!showConfirm)}
+                        >
+                            {showConfirm ? <VisibilityOff /> : <Visibility />}
+                        </span>
+                    </div>
+
+                    <div className="flex items-start mb-4 text-sm text-gray-600">
+                        <input
+                            type="checkbox"
+                            className="mt-1 mr-2"
+                            checked={agree}
+                            onChange={(e) => setAgree(e.target.checked)}
+                        />
+                        <span>
+                            I agree to the{" "}
+                            <Link href="/privacy" className="text-red-600 underline" target="_blank">
+                                Privacy Policy & Terms
+                            </Link>
+                        </span>
+                    </div>
+
+                    <button
+                        type="submit"
+                        className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 font-semibold"
+                    >
+                        Register
+                    </button>
+
+                    <p className="text-sm text-center mt-4 text-gray-500">
+                        Already have an account?{" "}
+                        <Link href="/pages/login" className="text-red-600 font-medium hover:underline">
+                            Sign In
+                        </Link>
+                    </p>
+
+                    <p className="text-xs text-center text-gray-400 mt-8">
+                        © 2025 smarteye.id x marshall, All Right Reserved
+                    </p>
+                </form>
+            </div>
+
+            {/* Right side - Illustration */}
+            <div className="hidden md:flex w-1/2 bg-red-700 text-white relative">
+                <div className="flex flex-col items-center justify-center text-center px-8 w-full">
+                    <h2 className="text-2xl font-semibold mb-6">
+                        Ging gang, gooli, gooli, gooli, gooli, Ging gang goo, Ging gang goo
+                    </h2>
+                    <video
+                        src="/video/furina.mp4"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        controls
+                        width="400"
+                        height="300"
+                        className="rounded-md"
+                    />
+                    {/* <Image src="/image/login.png" alt="Illustration" width={400} height={300} /> */}
+                </div>
+            </div>
+
+            {/* Snackbar Alert */}
             <Snackbar
                 open={open}
                 autoHideDuration={4000}
@@ -80,116 +214,6 @@ export default function RegisterForm() {
                     {message}
                 </Alert>
             </Snackbar>
-
-            <form
-                onSubmit={handleSubmit}
-                className="bg-white px-8 py-10 rounded-lg shadow-md w-[460px] border border-gray-100"
-            >
-                <div className="flex justify-center mb-6">
-                    <Image src="/image/corpu.png" alt="Telkom Indonesia" width={220} height={50} />
-                </div>
-
-                <h2 className="text-xl font-bold text-center text-gray-800 mb-1">Buat Akun</h2>
-                <p className="text-sm text-center text-gray-500 mb-6">
-                    Buat akun untuk mengakses konten menarik <br/>Simulation Based Learning
-                </p>
-
-                {/* Name */}
-                <div className="mb-4">
-                    <label className="text-sm font-medium text-gray-700 block mb-1">Name</label>
-                    <input
-                        type="text"
-                        name="name"
-                        value={formData.name}
-                        onChange={handleChange}
-                        required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
-                    />
-                </div>
-
-                {/* Email */}
-                <div className="mb-4">
-                    <label className="text-sm font-medium text-gray-700 block mb-1">Email</label>
-                    <input
-                        type="email"
-                        name="email"
-                        value={formData.email}
-                        onChange={handleChange}
-                        required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
-                    />
-                </div>
-
-                {/* Password */}
-                <div className="mb-4 relative">
-                    <label className="text-sm font-medium text-gray-700 block mb-1">Password</label>
-                    <input
-                        type={showPassword ? "text" : "password"}
-                        name="password"
-                        value={formData.password}
-                        onChange={handleChange}
-                        required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
-                    />
-                    <span
-                        className="absolute right-3 top-9 cursor-pointer text-gray-500"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                    >
-                        {showPassword ? <VisibilityOff /> : <Visibility />}
-                    </span>
-                </div>
-
-                {/* Konfirmasi Password */}
-                <div className="mb-4 relative">
-                    <label className="text-sm font-medium text-gray-700 block mb-1">Konfirmasi Password</label>
-                    <input
-                        type={showConfirm ? "text" : "password"}
-                        name="confirmPassword"
-                        value={formData.confirmPassword}
-                        onChange={handleChange}
-                        required
-                        className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-600"
-                    />
-                    <span
-                        className="absolute right-3 top-9 cursor-pointer text-gray-500"
-                        onClick={() => setShowConfirm((prev) => !prev)}
-                    >
-                        {showConfirm ? <VisibilityOff /> : <Visibility />}
-                    </span>
-                </div>
-
-                {/* Checkbox */}
-                <div className="flex items-start mb-6 text-sm text-gray-600">
-                    <input
-                        type="checkbox"
-                        className="mt-1 mr-2"
-                        checked={agree}
-                        onChange={(e) => setAgree(e.target.checked)}
-                    />
-                    <span>
-                        Saya telah membaca dan menyetujui{" "}
-                        <Link href="/privacy" className="text-red-600 underline" target="_blank">
-                            Kebijakan Privasi dan Ketentuan
-                        </Link>
-                    </span>
-                </div>
-
-                {/* Submit */}
-                <button
-                    type="submit"
-                    className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold"
-                >
-                    Daftar
-                </button>
-
-                {/* Redirect login */}
-                <p className="text-sm text-center text-gray-500 mt-4">
-                    Sudah punya akun?{" "}
-                    <Link href="/pages/login" className="text-red-600 font-medium hover:underline">
-                        Masuk.
-                    </Link>
-                </p>
-            </form>
         </div>
     );
 }

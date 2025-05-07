@@ -17,8 +17,8 @@ const navigation = {
     ],
     legal: [
         // { name: "Claim", href: "#" },
-        { name: "Privacy", href: "#" },
-        { name: "Terms", href: "#" },
+        { name: "Privacy & Terms", href: "/privacy" },
+        { name: "FAQ", href: "#" },
     ],
 };
 
@@ -28,16 +28,15 @@ const Footer = () => {
             <div className="mx-auto py-10 lg:py-10 md:grid md:grid-cols-2 max-w-7xl gap-8 md:gap-20 px-6 lg:px-8 md:items-center text-sm lg:text-base">
                 <div className="flex flex-col gap-6">
                     <Image
-                        src="/image/mdl.png"
+                        src="/image/zendo-logo.png"
                         alt="S"
                         width={150}
                         height={150}
                         className="h-14 w-max m-0"
                     />
                     <p>
-                        The revolutionary plugin from smarteye.id has been specially
-                        designed to provide exceptional comfort to virtual reality
-                        developers.
+                        Game-based learning interaktif untuk membantumu menguasai consultative selling secara praktis, 
+                        seru, dan aplikatif – dirancang khusus untuk AM & HOTD Telkom.
                     </p>
                     <div className="bg-accent h-0.5"></div>
                     <div>
