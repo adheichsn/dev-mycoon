@@ -76,6 +76,8 @@ export default function LoginForm() {
             const session = await getSession();
             const role = session?.user?.role;
 
+            console.log("Session saat login:", session);
+
             if (role) {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
             } else if (tries > 0) {
