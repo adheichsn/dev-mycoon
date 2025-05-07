@@ -53,6 +53,7 @@ export default function LoginForm() {
             redirect: false,
             email,
             password,
+            callbackUrl: "/simulation",
         });
 
         if (res?.error) {
