@@ -41,6 +41,7 @@ export default function LoginForm() {
         e.preventDefault();
         setLoading(true);
 
+        // Simpan data Remember Me di localStorage
         if (rememberMe) {
             localStorage.setItem("rememberMe", "true");
             localStorage.setItem("rememberedEmail", email);
@@ -50,27 +51,27 @@ export default function LoginForm() {
         }
 
         const res = await signIn("credentials", {
-            redirect: true,
+            redirect: true,  // Jangan redirect otomatis, tangani secara manual
             email,
             password,
-            callbackUrl: "/simulation",
+            callbackUrl: "/simulation",  // URL yang akan dikunjungi setelah login berhasil
         });
 
         if (res?.error) {
-            setMessage(res.error);
+            setMessage(res.error);  // Tampilkan error jika login gagal
             setType("error");
             setOpen(true);
             setLoading(false);
             return;
         }
 
-        // Tunggu sampai session siap
+        // Tunggu hingga session tersedia
         const checkSession = async (tries = 5) => {
             const session = await getSession();
-            console.log(session); // Log session untuk memverifikasi isi session
+            console.log('Session:', session); // Log session untuk memastikan session sudah benar
 
             const role = session?.user?.role;
-            console.log(role); // Log role untuk memastikan nilai yang diterima
+            console.log('Role:', role); // Log role untuk memastikan nilai yang diterima
 
             if (role) {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
