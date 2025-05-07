@@ -35,36 +35,51 @@ export default function RegisterForm() {
         setOpen(true);
     };
 
+    const validateEmail = (email) => {
+        // Validasi format email menggunakan regex
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        return emailRegex.test(email);
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
 
         if (!agree) {
-            showAlert("Silakan setujui Kebijakan Privasi & Ketentuan.");
+            showAlert("Please agree to the Privacy Policy & Terms.");
+            return;
+        }
+
+        if (!validateEmail(formData.email)) {
+            showAlert("Invalid email format. Please use a valid email address.");
             return;
         }
 
         if (formData.password.length < 8) {
-            showAlert("Password minimal 8 karakter.");
+            showAlert("Password must be at least 8 characters.");
             return;
         }
 
         if (formData.password !== formData.confirmPassword) {
-            showAlert("Password dan konfirmasi tidak cocok.");
+            showAlert("Password and confirmation do not match.");
             return;
         }
 
-        const res = await fetch("/api/auth/register", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(formData),
-        });
+        try {
+            const res = await fetch("/api/auth/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(formData),
+            });
 
-        const data = await res.json();
-        if (res.ok) {
-            showAlert("Registrasi berhasil!", "success");
-            setTimeout(() => router.push("/pages/login"), 2000);
-        } else {
-            showAlert(data.message || "Registrasi gagal.");
+            const data = await res.json();
+            if (res.ok) {
+                showAlert("Registration successful!", "success");
+                setTimeout(() => router.push("/pages/login"), 2000);
+            } else {
+                showAlert(data.message || "Registration failed.");
+            }
+        } catch (error) {
+            showAlert("An error occurred during registration.");
         }
     };
 
@@ -72,10 +87,7 @@ export default function RegisterForm() {
         <div className="flex h-screen">
             {/* Left side - Form */}
             <div className="w-1/2 bg-white flex items-center justify-center">
-                <form
-                    onSubmit={handleSubmit}
-                    className="w-full max-w-md p-8"
-                >
+                <form onSubmit={handleSubmit} className="w-full max-w-md p-8">
                     <div className="flex justify-center mb-6">
                         <Link href="/">
                             <Image src="/image/mdl.png" alt="Logo" width={300} height={100} />
@@ -199,7 +211,6 @@ export default function RegisterForm() {
                         height="300"
                         className="rounded-md"
                     />
-                    {/* <Image src="/image/login.png" alt="Illustration" width={400} height={300} /> */}
                 </div>
             </div>
 

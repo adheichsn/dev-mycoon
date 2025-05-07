@@ -25,11 +25,9 @@ export default function LoginForm() {
     useEffect(() => {
         const savedEmail = localStorage.getItem("rememberedEmail");
         const remember = localStorage.getItem("rememberMe") === "true";
-
         if (remember && savedEmail) {
             setEmail(savedEmail);
             setRememberMe(true);
-
             setTimeout(() => {
                 const passwordInput = document.getElementById("password");
                 if (passwordInput) passwordInput.focus();
@@ -41,7 +39,15 @@ export default function LoginForm() {
         e.preventDefault();
         setLoading(true);
 
-        // Simpan data Remember Me di localStorage
+        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+        if (!isValidEmail) {
+            setMessage("Invalid email format. Please use a valid email address.");
+            setType("error");
+            setOpen(true);
+            setLoading(false);
+            return;
+        }
+
         if (rememberMe) {
             localStorage.setItem("rememberMe", "true");
             localStorage.setItem("rememberedEmail", email);
@@ -51,34 +57,31 @@ export default function LoginForm() {
         }
 
         const res = await signIn("credentials", {
-            redirect: true,  // Jangan redirect otomatis, tangani secara manual
+            redirect: false,
             email,
             password,
-            callbackUrl: "/simulation",  // URL yang akan dikunjungi setelah login berhasil
+            callbackUrl: "/simulation",
         });
 
         if (res?.error) {
-            setMessage(res.error);  // Tampilkan error jika login gagal
+            setMessage(res.error);
             setType("error");
             setOpen(true);
             setLoading(false);
             return;
         }
 
-        // Tunggu hingga session tersedia
+        // Tunggu session
         const checkSession = async (tries = 5) => {
             const session = await getSession();
-            console.log('Session:', session); // Log session untuk memastikan session sudah benar
-
             const role = session?.user?.role;
-            console.log('Role:', role); // Log role untuk memastikan nilai yang diterima
 
             if (role) {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                setMessage("Gagal mengambil sesi. Silakan coba lagi.");
+                setMessage("Failed to retrieve session. Please try again.");
                 setType("error");
                 setOpen(true);
             }
@@ -91,7 +94,7 @@ export default function LoginForm() {
 
     return (
         <div className="flex min-h-screen">
-            {/* Left: Login Section */}
+            {/* Left */}
             <div className="w-full md:w-1/2 flex items-center justify-center bg-white px-6">
                 <Snackbar
                     open={open}
@@ -181,7 +184,7 @@ export default function LoginForm() {
                 </form>
             </div>
 
-            {/* Right: Illustration Section */}
+            {/* Right */}
             <div className="hidden md:flex w-1/2 bg-red-500 text-white relative">
                 <div className="flex flex-col items-center justify-center text-center px-8 w-full">
                     <h2 className="text-2xl font-semibold mb-6">

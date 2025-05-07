@@ -1,42 +1,33 @@
-import { withAuth } from "next-auth/middleware";
+import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
 
-export default withAuth({
-    pages: {
-        signIn: "/pages/login",
-    },
-    callbacks: {
-        authorized: ({ token, req }) => {
-            const { pathname } = req.nextUrl;
+export async function middleware(req) {
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+    const { pathname } = req.nextUrl;
 
-            if (!token) return false;
+    if (!token) {
+        return NextResponse.redirect(new URL("/pages/login", req.url));
+    }
 
-            // Admin boleh akses /dashboard dan /simulation
-            if (pathname.startsWith("/simulation") && token.role === "admin") {
-                return true; // Admin boleh ke /simulation
-            }
+    // Admin boleh ke mana saja
+    if (token.role === "admin") {
+        return NextResponse.next();
+    }
 
-            if (pathname.startsWith("/dashboard") && token.role === "admin") {
-                return true; // Admin boleh ke /dashboard
-            }
+    // User biasa tidak boleh ke /dashboard
+    if (pathname.startsWith("/dashboard")) {
+        return NextResponse.redirect(new URL("/simulation", req.url));
+    }
 
-            // User biasa tidak boleh akses /dashboard, harus ke /simulation
-            if (pathname.startsWith("/dashboard") && token.role === "user") {
-                const url = req.nextUrl.clone();
-                url.pathname = "/simulation";
-                return NextResponse.redirect(url); // Redirect ke /simulation
-            }
+    // User biasa hanya boleh ke /simulation
+    if (pathname.startsWith("/simulation") && token.role === "user") {
+        return NextResponse.next();
+    }
 
-            // User biasa hanya boleh akses /simulation
-            if (pathname.startsWith("/simulation") && token.role === "user") {
-                return true; // User biasa bisa akses /simulation
-            }
-
-            return false; // Jika tidak memenuhi kondisi di atas, redirect atau akses diblokir
-        },
-    },
-});
+    // Jika role tidak dikenali atau akses tidak diizinkan
+    return NextResponse.redirect(new URL("/", req.url));
+}
 
 export const config = {
-    matcher: ["/dashboard", "/simulation"],
+    matcher: ["/dashboard/:path*", "/simulation/:path*"],
 };
