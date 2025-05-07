@@ -6,26 +6,24 @@ export async function middleware(req) {
     const { pathname } = req.nextUrl;
 
     if (!token) {
-        return NextResponse.redirect(new URL("/pages/login", req.url));
+        const loginUrl = new URL("/pages/login", req.url);
+        return NextResponse.redirect(loginUrl);
     }
 
-    // Admin boleh ke mana saja
+    // Admin bebas akses
     if (token.role === "admin") {
         return NextResponse.next();
     }
 
     // User biasa tidak boleh ke /dashboard
-    if (pathname.startsWith("/dashboard")) {
-        return NextResponse.redirect(new URL("/simulation", req.url));
+    if (pathname.startsWith("/dashboard") && token.role !== "admin") {
+        const redirectUrl = req.nextUrl.clone();
+        redirectUrl.pathname = "/simulation";
+        return NextResponse.redirect(redirectUrl);
     }
 
-    // User biasa hanya boleh ke /simulation
-    if (pathname.startsWith("/simulation") && token.role === "user") {
-        return NextResponse.next();
-    }
-
-    // Jika role tidak dikenali atau akses tidak diizinkan
-    return NextResponse.redirect(new URL("/", req.url));
+    // User boleh ke /simulation
+    return NextResponse.next();
 }
 
 export const config = {

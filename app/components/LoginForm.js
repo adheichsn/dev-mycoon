@@ -39,7 +39,7 @@ export default function LoginForm() {
         e.preventDefault();
         setLoading(true);
 
-        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email); // Email validation
+        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
         if (!isValidEmail) {
             setMessage("Invalid email format. Please use a valid email address.");
             setType("error");
@@ -60,7 +60,7 @@ export default function LoginForm() {
             redirect: false,
             email,
             password,
-            callbackUrl: "/simulation", // Default callback if role is not set
+            callbackUrl: "/simulation",
         });
 
         if (res?.error) {
@@ -71,27 +71,19 @@ export default function LoginForm() {
             return;
         }
 
-        // Check session to ensure role-based redirect after login
+        // Tunggu session
         const checkSession = async (tries = 5) => {
             const session = await getSession();
-            console.log("Session fetched:", session);
-
             const role = session?.user?.role;
-            const token = session?.user?.token;
 
-            console.log("Token in middleware:", token);
-
-            if (role === "admin") {
-                router.push("/dashboard");
-            } else if (role === "user") {
-                router.push("/simulation");
+            if (role) {
+                router.push(role === "admin" ? "/dashboard" : "/simulation");
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                setMessage("Session incomplete. Redirecting to simulation.");
-                setType("warning");
+                setMessage("Failed to retrieve session. Please try again.");
+                setType("error");
                 setOpen(true);
-                router.push("/simulation");
             }
 
             setLoading(false);
