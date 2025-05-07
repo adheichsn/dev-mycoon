@@ -63,18 +63,29 @@ export default function LoginForm() {
             return;
         }
 
-        const session = await getSession();
-        console.log("Session:", session);
+        // Cek session sampai user role terisi
+        const checkSession = async (tries = 5) => {
+            const session = await getSession();
+            const role = session?.user?.role;
 
-        const role = session?.user?.role;
+            if (role) {
+                if (role === "admin") {
+                    router.push("/dashboard");
+                } else {
+                    router.push("/simulation");
+                }
+            } else if (tries > 0) {
+                setTimeout(() => checkSession(tries - 1), 500);
+            } else {
+                setMessage("Gagal mengambil sesi. Silakan coba lagi.");
+                setType("error");
+                setOpen(true);
+            }
 
-        if (role === "admin") {
-            router.push("/dashboard");
-        } else {
-            router.push("/simulation");
-        }
+            setLoading(false);
+        };
 
-        setLoading(false);
+        checkSession();
     };
 
     return (
@@ -104,7 +115,6 @@ export default function LoginForm() {
                         Access your learning journey and unlock new opportunities.
                     </p>
 
-                    {/* Email */}
                     <div className="mb-4">
                         <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
                         <input
@@ -117,7 +127,6 @@ export default function LoginForm() {
                         />
                     </div>
 
-                    {/* Password */}
                     <div className="mb-4 relative">
                         <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
                         <input
@@ -137,7 +146,6 @@ export default function LoginForm() {
                         </span>
                     </div>
 
-                    {/* Remember Me & Forgot */}
                     <div className="flex items-center justify-between text-sm mb-6">
                         <label className="flex items-center space-x-2">
                             <input
@@ -151,7 +159,6 @@ export default function LoginForm() {
                         <Link href="/forgot-password" className="text-red-600 hover:underline">Forgot password?</Link>
                     </div>
 
-                    {/* Submit */}
                     <button
                         type="submit"
                         disabled={loading}
@@ -160,15 +167,13 @@ export default function LoginForm() {
                         {loading ? "Processing..." : "Sign In"}
                     </button>
 
-                    {/* Register link */}
                     <p className="text-sm text-center text-gray-500 mt-6">
-                        Dont have an account?{" "}
+                        Don’t have an account?{" "}
                         <Link href="/pages/register" className="text-red-600 font-medium hover:underline">
                             Create Account
                         </Link>
                     </p>
 
-                    {/* Footer */}
                     <p className="text-xs text-center text-gray-400 mt-8">
                         © 2025 smarteye.id x marshall, All Rights Reserved
                     </p>
