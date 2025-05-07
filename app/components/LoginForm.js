@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, getSession } from "next-auth/react";
 import Link from "next/link";
 import Image from "next/image";
 import Snackbar from "@mui/material/Snackbar";
@@ -30,7 +30,6 @@ export default function LoginForm() {
             setEmail(savedEmail);
             setRememberMe(true);
 
-            // Optional: Auto-focus password field
             setTimeout(() => {
                 const passwordInput = document.getElementById("password");
                 if (passwordInput) passwordInput.focus();
@@ -56,19 +55,26 @@ export default function LoginForm() {
             password,
         });
 
-        setLoading(false);
-
         if (res?.error) {
             setMessage(res.error);
             setType("error");
             setOpen(true);
-        } else {
-            const sessionRes = await fetch("/api/auth/session");
-            const session = await sessionRes.json();
-            const role = session?.user?.role;
-
-            router.push(role === "admin" ? "/dashboard" : "/simulation");
+            setLoading(false);
+            return;
         }
+
+        const session = await getSession();
+        console.log("Session:", session);
+
+        const role = session?.user?.role;
+
+        if (role === "admin") {
+            router.push("/dashboard");
+        } else {
+            router.push("/simulation");
+        }
+
+        setLoading(false);
     };
 
     return (

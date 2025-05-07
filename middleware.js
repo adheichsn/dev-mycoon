@@ -1,4 +1,5 @@
 import { withAuth } from "next-auth/middleware";
+import { NextResponse } from "next/server";
 
 export default withAuth({
     pages: {
@@ -10,13 +11,12 @@ export default withAuth({
 
             if (!token) return false;
 
+            // Jika user biasa coba akses /dashboard, arahkan ke home
             if (pathname.startsWith("/dashboard") && token.role !== "admin") {
-                return false;
+                const url = req.nextUrl.clone();
+                url.pathname = "/";
+                return NextResponse.redirect(url);
             }
-
-            // if (pathname.startsWith("/simulation") && token.role !== "user") {
-            //     return false;
-            // }
 
             return true;
         },
