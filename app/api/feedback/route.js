@@ -18,11 +18,17 @@ async function getUserFromToken(req) {
 export async function POST(req) {
     try {
         const user = await getUserFromToken(req);
-        if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+        if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+        });
 
         const { message, rating } = await req.json();
         if (!message || !rating) {
-            return new Response(JSON.stringify({ error: "Invalid input" }), { status: 400 });
+            return new Response(JSON.stringify({ error: "Invalid input" }), {
+                status: 400,
+                headers: { "Content-Type": "application/json" },
+            });
         }
 
         const [result] = await db.query(
@@ -32,29 +38,41 @@ export async function POST(req) {
 
         return Response.json({ success: true, id: result.insertId });
     } catch (error) {
-        return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
+        return new Response(JSON.stringify({ error: "Internal server error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+        });
     }
 }
 
 export async function GET(req) {
     try {
         const user = await getUserFromToken(req);
-        if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+        if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+        });
 
         const [rows] = await db.query("SELECT role FROM users WHERE id = ?", [user.id]);
         if (!rows.length || rows[0].role !== "admin") {
-            return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 });
+            return new Response(JSON.stringify({ error: "Forbidden" }), {
+                status: 403,
+                headers: { "Content-Type": "application/json" },
+            });
         }
 
-        const [feedback] = await db.query(
-            `SELECT f.id, f.rating, f.message, f.created_at, u.name, u.email
-                FROM feedback f
-                JOIN users u ON f.user_id = u.id
-                ORDER BY f.created_at DESC`
-        );
+        const [feedback] = await db.query(`
+        SELECT f.id, f.rating, f.message, f.created_at, u.name, u.email
+        FROM feedback f
+        JOIN users u ON f.user_id = u.id
+        ORDER BY f.created_at DESC
+    `);
 
         return Response.json({ feedback });
     } catch (error) {
-        return new Response(JSON.stringify({ error: "Internal server error" }), { status: 500 });
+        return new Response(JSON.stringify({ error: "Internal server error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+        });
     }
 }

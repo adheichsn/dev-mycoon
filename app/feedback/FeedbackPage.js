@@ -1,214 +1,138 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
+import { useSession, getSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import {
-    Typography,
-    Box,
-    Grid,
-    Paper,
-    Table,
-    TableHead,
-    TableRow,
-    TableCell,
-    TableBody,
-    TableContainer,
-    Select,
-    MenuItem,
-    InputLabel,
-    FormControl,
-    TextField,
-    Chip,
-} from "@mui/material";
-import StarIcon from "@mui/icons-material/Star";
-import { getSession } from "next-auth/react";
+import Image from "next/image";
 
-export default function FeedbacksPage() {
-    const [feedbacks, setFeedbacks] = useState([]);
-    const [filtered, setFiltered] = useState([]);
-    const [ratingFilter, setRatingFilter] = useState("All");
-    const [fromDate, setFromDate] = useState("");
-    const [toDate, setToDate] = useState("");
-    const [loading, setLoading] = useState(false);
+const feedbackData = [
+    { value: 1, iconOn: "/feedback/on-poor.svg", iconOff: "/feedback/off-poor.svg" },
+    { value: 2, iconOn: "/feedback/on-fair.svg", iconOff: "/feedback/off-fair.svg" },
+    { value: 3, iconOn: "/feedback/on-average.svg", iconOff: "/feedback/off-average.svg" },
+    { value: 4, iconOn: "/feedback/on-good.svg", iconOff: "/feedback/off-good.svg" },
+    { value: 5, iconOn: "/feedback/on-excellent.svg", iconOff: "/feedback/off-excellent.svg" },
+];
+
+export default function FeedbackPage() {
+    const { data: session, status } = useSession();
+    const router = useRouter();
+
+    const [feedbackRating, setFeedbackRating] = useState(null);
+    const [hovered, setHovered] = useState(10);
+    const [description, setDescription] = useState("");
+    const [greeting, setGreeting] = useState(false);
 
     useEffect(() => {
-        const fetchFeedbacks = async () => {
-            setLoading(true);
-            try {
-                const session = await getSession();
-                const token = session?.token;
+        if (status === "unauthenticated") {
+            router.push("/pages/login?popup=true");
+        }
+    }, [status, router]);
 
-                const res = await fetch("/api/feedback", {
-                    headers: {
-                        Authorization: `Bearer ${token}`,
-                    },
-                });
+    const handlePost = async (e) => {
+        e.preventDefault();
 
-                const data = await res.json();
-                if (res.ok && Array.isArray(data.feedback)) {
-                    setFeedbacks(data.feedback);
-                    setFiltered(data.feedback);
+        const session = await getSession();
+        const token = session?.user?.token;
+
+        try {
+            const res = await fetch("/api/feedback", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                    message: description,
+                    rating: feedbackRating,
+                }),
+            });
+
+            if (res.ok) {
+                setGreeting(true);
+            } else {
+                let errorData = {};
+                try {
+                    errorData = await res.json();
+                } catch (err) {
+                    errorData = { message: "Failed to parse error response", raw: await res.text() };
                 }
-            } catch (err) {
-                console.error("Gagal fetch feedback:", err);
-            } finally {
-                setLoading(false);
+                console.error("Feedback gagal:", errorData);
             }
-        };
-
-        fetchFeedbacks();
-    }, []);
-
-    useEffect(() => {
-        let result = [...feedbacks];
-
-        if (ratingFilter !== "All") {
-            result = result.filter((f) => f.rating.toString() === ratingFilter);
+        } catch (err) {
+            console.error("Terjadi kesalahan saat kirim feedback:", err);
         }
-
-        if (fromDate) {
-            result = result.filter((f) => new Date(f.createdAt) >= new Date(fromDate));
-        }
-
-        if (toDate) {
-            result = result.filter((f) => new Date(f.createdAt) <= new Date(toDate));
-        }
-
-        setFiltered(result);
-    }, [ratingFilter, fromDate, toDate, feedbacks]);
-
-    const getPercentage = (rating) => {
-        const total = feedbacks.length;
-        if (total === 0) return "0%";
-        const count = feedbacks.filter((f) => f.rating === rating).length;
-        return `${Math.round((count / total) * 100)}%`;
     };
 
-    const ratingLabels = ["Poor", "Fair", "Average", "Good", "Excellent"];
-    const ratingColors = ["#fdecea", "#fff4e5", "#fffbe6", "#e8f5e9", "#e0f2f1"];
+    if (status === "loading") return <p className="text-center text-white">Loading...</p>;
 
     return (
-        <Box className="p-4">
-            <Typography variant="h5" className="font-bold mb-4">
-                Feedback
-            </Typography>
+        <main className="flex justify-center mt-20 bg-white">
+            <div className="max-w-[450px] md:shadow-[0px_4px_8px_0px_#00000015] rounded-lg px-4 md:px-6 py-6 md:py-8 h-max bg-white">
+                {greeting ? (
+                    <div className="w-max mx-auto mt-4 lg:mt-8">
+                        <div className="w-max mx-auto border rounded-md text-sm lg:text-base p-8 text-center">
+                            <svg xmlns="http://www.w3.org/2000/svg" height="24" viewBox="0 -960 960 960" width="24" className="mx-auto mb-2">
+                                <path d="M344-60L268-188 124-220l14-148-98-112 98-112-14-148 144-32 76-128 136 58 136-58 76 128 144 32-14 148 98 112-98 112 14 148-144 32-76 128-136-58-136 58Zm34-102 102-44 104 44 56-96 110-26-10-112 74-84-74-86 10-112-110-24-58-96-102 44-104-44-56 96-110 24 10 112-74 86 74 84-10 114 110 24 58 96Zm102-318Zm-42 142 226-226-56-58-170 170-86-84-56 56 142 142Z" />
+                            </svg>
+                            <p>Masukan Anda telah diterima,</p>
+                            <p>Terima kasih telah membagikan Feedback Anda!</p>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <div className="text-neutral01 mb-4 lg:mb-6 text-center">
+                            <strong className="text-lg lg:text-xl">Berikan Feedback</strong>
+                            <p className="text-sm lg:text-base text-gray-600">Berikan nilai pada pengalaman penggunaan Anda</p>
+                        </div>
 
-            {/* ✅ Tampilkan GIF saat loading */}
-            {loading ? (
-                <div className="flex justify-center items-center h-64">
-                    <img
-                        src="/7309eea5-8379-4523-83b3-71adc47d7ebe.png"
-                        alt="Loading..."
-                        width={100}
-                        height={100}
-                    />
-                </div>
-            ) : (
-                <>
-                    {/* Stat cards */}
-                    <Grid container spacing={2} className="mb-6">
-                        <Grid item xs={6} sm={4} md={2}>
-                            <Paper sx={{ p: 2, textAlign: "center", backgroundColor: "#e3f2fd" }}>
-                                <Typography variant="body2">Total Feedback</Typography>
-                                <Typography variant="h6">{feedbacks.length}</Typography>
-                            </Paper>
-                        </Grid>
-
-                        {[1, 2, 3, 4, 5].map((rate, idx) => (
-                            <Grid item xs={6} sm={4} md={2} key={rate}>
-                                <Paper sx={{ p: 2, textAlign: "center", backgroundColor: ratingColors[idx] }}>
-                                    <Typography variant="body2">
-                                        Total Feedback {ratingLabels[idx]}
-                                    </Typography>
-                                    <Typography variant="h6">
-                                        {feedbacks.filter((f) => f.rating === rate).length}
-                                    </Typography>
-                                    <Chip
-                                        label={getPercentage(rate)}
-                                        size="small"
-                                        sx={{ mt: 1, fontSize: 12, fontWeight: 600 }}
-                                    />
-                                </Paper>
-                            </Grid>
-                        ))}
-                    </Grid>
-
-                    {/* Filter */}
-                    <Box className="flex flex-wrap items-center gap-4 mb-4">
-                        <FormControl size="small" sx={{ minWidth: 120 }}>
-                            <InputLabel>Rating</InputLabel>
-                            <Select
-                                value={ratingFilter}
-                                label="Rating"
-                                onChange={(e) => setRatingFilter(e.target.value)}
-                            >
-                                <MenuItem value="All">All</MenuItem>
-                                {[1, 2, 3, 4, 5].map((r) => (
-                                    <MenuItem key={r} value={r}>
-                                        {ratingLabels[r - 1]}
-                                    </MenuItem>
+                        <form onSubmit={handlePost} className="flex flex-col gap-4 items-end">
+                            <div className="mx-auto flex items-center gap-1 min-h-14">
+                                {feedbackData.map((fd) => (
+                                    <label
+                                        key={fd.value}
+                                        className="relative cursor-pointer transition duration-500 ease-in-out transform hover:scale-110"
+                                    >
+                                        <input
+                                            type="radio"
+                                            value={fd.value}
+                                            checked={fd.value === feedbackRating}
+                                            onChange={(e) => setFeedbackRating(Number(e.target.value))}
+                                            onMouseEnter={() => setHovered(fd.value)}
+                                            onMouseLeave={() => setHovered(10)}
+                                            className="opacity-0 absolute inset-0 w-full h-full z-10 cursor-pointer"
+                                            required
+                                        />
+                                        <Image
+                                            src={hovered === fd.value || fd.value === feedbackRating ? fd.iconOn : fd.iconOff}
+                                            alt={`Rating ${fd.value}`}
+                                            width={50}
+                                            height={50}
+                                        />
+                                    </label>
                                 ))}
-                            </Select>
-                        </FormControl>
+                            </div>
 
-                        <TextField
-                            label="From"
-                            type="date"
-                            size="small"
-                            InputLabelProps={{ shrink: true }}
-                            value={fromDate}
-                            onChange={(e) => setFromDate(e.target.value)}
-                        />
+                            <div className="w-full flex flex-col gap-1 text-neutral-700">
+                                <label htmlFor="commentField" className="text-center">Jelaskan alasan dari nilai yang Anda berikan</label>
+                                <textarea
+                                    id="commentField"
+                                    className="p-3 border border-gray-300 rounded-md"
+                                    value={description}
+                                    onChange={(e) => setDescription(e.target.value)}
+                                    required
+                                />
+                            </div>
 
-                        <TextField
-                            label="To"
-                            type="date"
-                            size="small"
-                            InputLabelProps={{ shrink: true }}
-                            value={toDate}
-                            onChange={(e) => setToDate(e.target.value)}
-                        />
-                    </Box>
-
-                    {/* Table */}
-                    <Paper elevation={1}>
-                        <TableContainer>
-                            <Table size="small">
-                                <TableHead>
-                                    <TableRow sx={{ backgroundColor: "#f8f9fa" }}>
-                                        <TableCell>No</TableCell>
-                                        <TableCell>User Name</TableCell>
-                                        <TableCell>Email</TableCell>
-                                        <TableCell>Message</TableCell>
-                                        <TableCell>Rating</TableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {filtered.map((f, index) => (
-                                        <TableRow key={f.id}>
-                                            <TableCell>{index + 1}</TableCell>
-                                            <TableCell>{f.name}</TableCell>
-                                            <TableCell>{f.email}</TableCell>
-                                            <TableCell>{f.message}</TableCell>
-                                            <TableCell>
-                                                {[...Array(f.rating)].map((_, i) => (
-                                                    <StarIcon key={i} fontSize="small" color="warning" />
-                                                ))}
-                                            </TableCell>
-                                        </TableRow>
-                                    ))}
-                                </TableBody>
-                            </Table>
-                        </TableContainer>
-
-                        {filtered.length === 0 && (
-                            <Typography className="text-center py-4 text-gray-500">
-                                No feedback found.
-                            </Typography>
-                        )}
-                    </Paper>
-                </>
-            )}
-        </Box>
+                            <button
+                                type="submit"
+                                className="mt-2 bg-red-600 text-white px-6 py-2 rounded-md font-semibold hover:bg-red-700 transition-all"
+                            >
+                                Kirim
+                            </button>
+                        </form>
+                    </>
+                )}
+            </div>
+        </main>
     );
 }

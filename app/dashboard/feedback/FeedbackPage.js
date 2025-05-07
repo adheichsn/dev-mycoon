@@ -21,6 +21,7 @@ import {
 } from "@mui/material";
 import StarIcon from "@mui/icons-material/Star";
 import { getSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
 
 export default function FeedbacksPage() {
     const [feedbacks, setFeedbacks] = useState([]);
@@ -29,26 +30,41 @@ export default function FeedbacksPage() {
     const [fromDate, setFromDate] = useState("");
     const [toDate, setToDate] = useState("");
 
+    const router = useRouter();
+
     useEffect(() => {
         const fetchFeedbacks = async () => {
             const session = await getSession();
-            const token = session?.token;
+            const token = session?.user?.token;
+            const role = session?.user?.role;
 
-            const res = await fetch("/api/feedback", {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
+            // Proteksi client-side: hanya admin
+            if (role !== "admin") {
+                router.push("/"); // redirect user biasa
+                return;
+            }
 
-            const data = await res.json();
-            if (res.ok && Array.isArray(data.feedback)) {
-                setFeedbacks(data.feedback);
-                setFiltered(data.feedback);
+            try {
+                const res = await fetch("/api/feedback", {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+                });
+
+                const data = await res.json();
+                if (res.ok && Array.isArray(data.feedback)) {
+                    setFeedbacks(data.feedback);
+                    setFiltered(data.feedback);
+                } else {
+                    console.error("Gagal ambil feedback:", data);
+                }
+            } catch (error) {
+                console.error("Error fetch:", error);
             }
         };
 
         fetchFeedbacks();
-    }, []);
+    }, [router]);
 
     useEffect(() => {
         let result = [...feedbacks];
@@ -58,11 +74,11 @@ export default function FeedbacksPage() {
         }
 
         if (fromDate) {
-            result = result.filter((f) => new Date(f.createdAt) >= new Date(fromDate));
+            result = result.filter((f) => new Date(f.created_at) >= new Date(fromDate));
         }
 
         if (toDate) {
-            result = result.filter((f) => new Date(f.createdAt) <= new Date(toDate));
+            result = result.filter((f) => new Date(f.created_at) <= new Date(toDate));
         }
 
         setFiltered(result);
@@ -84,7 +100,7 @@ export default function FeedbacksPage() {
                 Feedback
             </Typography>
 
-            {/* Stat cards */}
+            {/* Statistik */}
             <Grid container spacing={2} className="mb-6">
                 <Grid item xs={6} sm={4} md={2}>
                     <Paper sx={{ p: 2, textAlign: "center", backgroundColor: "#e3f2fd" }}>
@@ -96,7 +112,7 @@ export default function FeedbacksPage() {
                 {[1, 2, 3, 4, 5].map((rate, idx) => (
                     <Grid item xs={6} sm={4} md={2} key={rate}>
                         <Paper sx={{ p: 2, textAlign: "center", backgroundColor: ratingColors[idx] }}>
-                            <Typography variant="body2">Total Feedback {ratingLabels[idx]}</Typography>
+                            <Typography variant="body2">Total {ratingLabels[idx]}</Typography>
                             <Typography variant="h6">
                                 {feedbacks.filter((f) => f.rating === rate).length}
                             </Typography>
@@ -147,7 +163,7 @@ export default function FeedbacksPage() {
                 />
             </Box>
 
-            {/* Table */}
+            {/* Tabel Feedback */}
             <Paper elevation={1}>
                 <TableContainer>
                     <Table size="small">
