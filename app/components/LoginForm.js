@@ -60,7 +60,7 @@ export default function LoginForm() {
             redirect: false,
             email,
             password,
-            callbackUrl: "/simulation",
+            callbackUrl: "/simulation", // fallback jika tidak ada role
         });
 
         if (res?.error) {
@@ -71,26 +71,34 @@ export default function LoginForm() {
             return;
         }
 
-        // Tunggu session
+        // Tunggu session tersedia
         const checkSession = async (tries = 5) => {
             const session = await getSession();
+            console.log("Session fetched:", session);
+
             const role = session?.user?.role;
 
-            if (role) {
-                router.push(role === "admin" ? "/dashboard" : "/simulation");
+            if (role === "admin") {
+                router.push("/dashboard");
+            } else if (role === "user") {
+                router.push("/simulation");
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                setMessage("Failed to retrieve session. Please try again.");
-                setType("error");
+                // fallback jika role tetap kosong
+                setMessage("Session incomplete. Redirecting to simulation.");
+                setType("warning");
                 setOpen(true);
+                router.push("/simulation");
             }
 
             setLoading(false);
         };
 
         checkSession();
+        console.log("Token in middleware:", token);
     };
+
 
     return (
         <div className="flex min-h-screen">
