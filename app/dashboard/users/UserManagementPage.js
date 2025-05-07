@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 
 import { useEffect, useState } from "react";
@@ -11,31 +12,41 @@ import EditIcon from "@mui/icons-material/Edit";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import { DataGrid } from "@mui/x-data-grid";
 import AssignBadgeModal from "../modal/AssignBadgeModal";
+import Image from "next/image";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
     const [selectedUser, setSelectedUser] = useState(null);
     const [deleteUser, setDeleteUser] = useState(null);
+    const [assignTarget, setAssignTarget] = useState(null);
+    const [loading, setLoading] = useState(false);
     const [snackbar, setSnackbar] = useState({
         open: false,
         message: "",
         severity: "success",
     });
-    const [assignTarget, setAssignTarget] = useState(null);
 
     const fetchUsers = async () => {
-        const res = await fetch("/api/users", { credentials: "include" });
-        const data = await res.json();
+        setLoading(true);
+        try {
+            const res = await fetch("/api/users", { credentials: "include" });
+            const data = await res.json();
 
-        const usersWithBadges = await Promise.all(
-            data.map(async (user) => {
-                const badgeRes = await fetch(`/api/users/${user.id}/badges`);
-                const badges = await badgeRes.json();
-                return { ...user, badges };
-            })
-        );
+            const usersWithBadges = await Promise.all(
+                data.map(async (user) => {
+                    const badgeRes = await fetch(`/api/users/${user.id}/badges`);
+                    const badges = await badgeRes.json();
+                    return { ...user, badges };
+                })
+            );
 
-        if (Array.isArray(usersWithBadges)) setUsers(usersWithBadges);
+            if (Array.isArray(usersWithBadges)) setUsers(usersWithBadges);
+        } catch (err) {
+            console.error("Failed to fetch users", err);
+            showSnackbar("Failed to load users", "error");
+        } finally {
+            setLoading(false);
+        }
     };
 
     useEffect(() => {
@@ -65,7 +76,6 @@ export default function UserManagementPage() {
 
         setDeleteUser(null);
     };
-
 
     const showSnackbar = (message, severity) => {
         setSnackbar({ open: true, message, severity });
@@ -144,26 +154,37 @@ export default function UserManagementPage() {
             <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
 
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
-                <div style={{ minWidth: "768px", height: 480 }}>
-                    <DataGrid
-                        rows={users}
-                        columns={columns}
-                        getRowId={(row) => row.id}
-                        pageSize={10}
-                        rowsPerPageOptions={[10, 25, 50]}
-                        disableSelectionOnClick
-                        sx={{
-                            fontFamily: "inherit",
-                            fontSize: 14,
-                            "& .MuiDataGrid-columnHeaders": {
-                                backgroundColor: "#f8f9fa",
-                            },
-                            "& .MuiDataGrid-cell": {
-                                lineHeight: "1.5rem",
-                            },
-                        }}
-                    />
-                </div>
+                {loading ? (
+                    <div className="flex justify-center items-center h-64">
+                        <Image
+                            src="/image/fireee.gif"
+                            alt="Loading..."
+                            width={100}
+                            height={100}
+                        />
+                    </div>
+                ) : (
+                    <div style={{ minWidth: "768px", height: 480 }}>
+                        <DataGrid
+                            rows={users}
+                            columns={columns}
+                            getRowId={(row) => row.id}
+                            pageSize={10}
+                            rowsPerPageOptions={[10, 25, 50]}
+                            disableSelectionOnClick
+                            sx={{
+                                fontFamily: "inherit",
+                                fontSize: 14,
+                                "& .MuiDataGrid-columnHeaders": {
+                                    backgroundColor: "#f8f9fa",
+                                },
+                                "& .MuiDataGrid-cell": {
+                                    lineHeight: "1.5rem",
+                                },
+                            }}
+                        />
+                    </div>
+                )}
             </div>
 
             <p className="text-sm text-gray-500 mt-2 md:hidden">

@@ -30,7 +30,7 @@ export default function ForgotPassword() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="min-h-screen flex items-center justify-center px-4">
             <Snackbar
                 open={open}
                 autoHideDuration={4000}

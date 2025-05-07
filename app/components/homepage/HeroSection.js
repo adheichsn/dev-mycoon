@@ -98,7 +98,7 @@ export default function HeroSection() {
             {/* Apa Itu KYUBI */}
             <section className="pb-20 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
-                    <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-6">
+                    <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
                         Apa Itu <span className="text-red-700">KYUBI</span>?
                     </h2>
                     <p className="text-lg text-center text-gray-600 mb-12">
@@ -125,7 +125,7 @@ export default function HeroSection() {
             {/* Fitur KYUBI */}
             <section className="bg-gray-100 py-16 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
-                    <h2 className="text-3xl md:text-4xl font-extrabold text-center mb-4">
+                    <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
                         5 Fitur Kunci <span className="text-red-700">KYUBI</span>
                     </h2>
                     <p className="text-lg text-center text-gray-600 mb-12">
@@ -203,7 +203,7 @@ export default function HeroSection() {
 
                     {/* Teks dan CTA */}
                     <div className="text-center md:text-left md:w-1/2">
-                        <h2 className="text-3xl md:text-4xl font-extrabold mb-4">
+                        <h2 className="text-4xl md:text-4xl font-extrabold mb-5">
                             Belajar Lebih Mudah <br className="hidden md:block" />
                             Bareng <span className="text-red-700">KYUBI</span>
                         </h2>

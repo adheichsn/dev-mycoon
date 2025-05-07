@@ -66,10 +66,10 @@ export default function FAQSection() {
     return (
         <section className="bg-white py-16 px-4">
             <Container maxWidth="md">
-                <h2 className="text-3xl md:text-4xl font-bold text-center mb-2">
+                <h2 className="text-3xl md:text-4xl font-extrabold text-center mb-5">
                     FREQUENTLY ASKED QUESTIONS
                 </h2>
-                <p className="text-center text-gray-600 mb-10">
+                <p className="text-center text-gray-600 mb-10 text-lg">
                     Kumpulan jawaban dari pertanyaan yang sering ditanyakan
                 </p>
                 <div className="space-y-4">
