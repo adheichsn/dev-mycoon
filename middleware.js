@@ -11,10 +11,15 @@ export default withAuth({
 
             if (!token) return false;
 
-            // Jika user biasa coba akses /dashboard, arahkan ke home
+            // ❌ User biasa tidak boleh ke dashboard
             if (pathname.startsWith("/dashboard") && token.role !== "admin") {
                 const url = req.nextUrl.clone();
                 url.pathname = "/";
+                return NextResponse.redirect(url);
+            }
+            if (pathname.startsWith("/simulation") && token.role === "admin") {
+                const url = req.nextUrl.clone();
+                url.pathname = "/dashboard";
                 return NextResponse.redirect(url);
             }
 

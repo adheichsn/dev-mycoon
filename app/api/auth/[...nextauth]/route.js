@@ -9,7 +9,7 @@ export const authOptions = {
         CredentialsProvider({
             name: "Credentials",
             credentials: {
-                email: { label: "Email", type: "text", placeholder: "your-email@example.com" },
+                email: { label: "Email", type: "text" },
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
@@ -46,11 +46,10 @@ export const authOptions = {
                 token.role = user.role;
                 token.profile_picture = user.profile_picture || null;
 
-                // Tambahkan token JWT custom
-                token.token = jwt.sign(
+                // Custom JWT jika dibutuhkan untuk API eksternal
+                token.customToken = jwt.sign(
                     {
                         id: user.id,
-                        name: user.name,
                         email: user.email,
                         role: user.role,
                     },
@@ -58,7 +57,6 @@ export const authOptions = {
                     { expiresIn: "3d" }
                 );
             }
-
             return token;
         },
 
@@ -68,9 +66,7 @@ export const authOptions = {
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
-            session.user.token = token.token;
-            session.token = token;
-            session.token = jwt.sign(token, process.env.NEXTAUTH_SECRET);
+            session.user.token = token.customToken; // JWT custom
             return session;
         },
     },

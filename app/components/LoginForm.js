@@ -63,17 +63,13 @@ export default function LoginForm() {
             return;
         }
 
-        // Cek session sampai user role terisi
+        // Tunggu sampai session siap
         const checkSession = async (tries = 5) => {
             const session = await getSession();
             const role = session?.user?.role;
 
             if (role) {
-                if (role === "admin") {
-                    router.push("/dashboard");
-                } else {
-                    router.push("/simulation");
-                }
+                router.push(role === "admin" ? "/dashboard" : "/simulation");
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
