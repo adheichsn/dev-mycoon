@@ -1,8 +1,8 @@
+// app/reset-password/ResetPasswordForm.js
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import IconButton from "@mui/material/IconButton";
@@ -10,7 +10,7 @@ import InputAdornment from "@mui/material/InputAdornment";
 import TextField from "@mui/material/TextField";
 import { Visibility, VisibilityOff } from "@mui/icons-material";
 
-export default function ResetPasswordPage() {
+export default function ResetPasswordForm() {
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [loading, setLoading] = useState(false);
@@ -28,7 +28,7 @@ export default function ResetPasswordPage() {
         e.preventDefault();
 
         if (!token) {
-            setMessage("Token tidak ditemukan. Silakan buka link dari email reset Anda.");
+            setMessage("Token tidak ditemukan.");
             setType("error");
             setOpen(true);
             return;
@@ -62,12 +62,10 @@ export default function ResetPasswordPage() {
             setOpen(true);
 
             if (res.ok) {
-                setTimeout(() => {
-                    router.push("/pages/login");
-                }, 2500);
+                setTimeout(() => router.push("/pages/login"), 2500);
             }
         } catch (err) {
-            setMessage("Terjadi kesalahan saat mengirim permintaan.");
+            setMessage("Terjadi kesalahan.");
             setType("error");
             setOpen(true);
         } finally {
@@ -104,10 +102,7 @@ export default function ResetPasswordPage() {
                     InputProps={{
                         endAdornment: (
                             <InputAdornment position="end">
-                                <IconButton
-                                    onClick={() => setPasswordVisible(!passwordVisible)}
-                                    edge="end"
-                                >
+                                <IconButton onClick={() => setPasswordVisible(!passwordVisible)}>
                                     {passwordVisible ? <VisibilityOff /> : <Visibility />}
                                 </IconButton>
                             </InputAdornment>
@@ -127,10 +122,7 @@ export default function ResetPasswordPage() {
                     InputProps={{
                         endAdornment: (
                             <InputAdornment position="end">
-                                <IconButton
-                                    onClick={() => setConfirmPasswordVisible(!confirmPasswordVisible)}
-                                    edge="end"
-                                >
+                                <IconButton onClick={() => setConfirmPasswordVisible(!confirmPasswordVisible)}>
                                     {confirmPasswordVisible ? <VisibilityOff /> : <Visibility />}
                                 </IconButton>
                             </InputAdornment>

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import ResetPasswordPage from "./ResetPassword";
@@ -10,9 +11,11 @@ export const metadata = {
 export default function page() {
     return (
         <>
-        <Navbar />
-        <ResetPasswordPage />
-        <Footer />
+            <Navbar />
+            <Suspense fallback={<div className="text-center mt-20">Loading reset page...</div>}>
+                <ResetPasswordPage />
+            </Suspense>
+            <Footer />
         </>
     )
 }
