@@ -77,6 +77,9 @@ export default function LoginForm() {
             console.log("Session fetched:", session);
 
             const role = session?.user?.role;
+            const token = session?.user?.token; // Access token here
+
+            console.log("Token in middleware:", token); // Now inside the checkSession function
 
             if (role === "admin") {
                 router.push("/dashboard");
@@ -85,7 +88,7 @@ export default function LoginForm() {
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                // fallback jika role tetap kosong
+                // fallback if role is still empty
                 setMessage("Session incomplete. Redirecting to simulation.");
                 setType("warning");
                 setOpen(true);
@@ -96,7 +99,7 @@ export default function LoginForm() {
         };
 
         checkSession();
-        console.log("Token in middleware:", token);
+
     };
 
 
