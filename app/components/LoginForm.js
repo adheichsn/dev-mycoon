@@ -170,7 +170,7 @@ export default function LoginForm() {
             </div>
 
             {/* Right: Illustration Section */}
-            <div className="hidden md:flex w-1/2 bg-gray-300 text-white relative">
+            <div className="hidden md:flex w-1/2 bg-red-500 text-white relative">
                 <div className="flex flex-col items-center justify-center text-center px-8 w-full">
                     <h2 className="text-2xl font-semibold mb-6">
                         Ging gang, gooli, gooli, gooli, gooli, Ging gang goo, Ging gang goo
