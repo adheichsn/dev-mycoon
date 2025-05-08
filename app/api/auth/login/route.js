@@ -12,18 +12,16 @@ export async function POST(req) {
         if (!email || !password) {
             return new Response(
                 JSON.stringify({ message: "Email and password are required" }),
-                { status: 400 }
+                { status: 400, headers: { "Content-Type": "application/json" } }
             );
         }
 
-        // Query untuk mencari user berdasarkan email
+        // Cari user berdasarkan email
         const [users] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
-
-        // Cek jika user ditemukan
         if (users.length === 0) {
             return new Response(
                 JSON.stringify({ message: "Invalid credentials" }),
-                { status: 401 }
+                { status: 401, headers: { "Content-Type": "application/json" } }
             );
         }
 
@@ -34,29 +32,41 @@ export async function POST(req) {
         if (!isMatch) {
             return new Response(
                 JSON.stringify({ message: "Invalid credentials" }),
-                { status: 401 }
+                { status: 401, headers: { "Content-Type": "application/json" } }
             );
         }
 
-        // Generate JWT token dan sertakan role di dalam payload
+        // Buat JWT token
         const token = jwt.sign(
-            { id: user.id, email: user.email, role: user.role },
+            {
+                id: user.id,
+                email: user.email,
+                role: user.role,
+            },
             JWT_SECRET,
             { expiresIn: "3d" }
         );
 
-        // Gunakan URL dari variabel lingkungan untuk membuat URL login
-        const loginUrl = `${process.env.NEXT_PUBLIC_BASE_URL}/simulation?token=${token}`;
-
+        // Kirim response dengan token dan user info
         return new Response(
-            JSON.stringify({ message: "Login successful", url: loginUrl }),
-            { status: 200 }
+            JSON.stringify({
+                message: "Login successful",
+                token,
+                user: {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    profile_picture: user.profile_picture || null,
+                },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
         );
     } catch (error) {
-        console.error(error); // Log error untuk membantu debug
+        console.error("Login error:", error);
         return new Response(
             JSON.stringify({ message: "Internal server error" }),
-            { status: 500 }
+            { status: 500, headers: { "Content-Type": "application/json" } }
         );
     }
 }

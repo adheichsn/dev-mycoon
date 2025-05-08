@@ -78,6 +78,10 @@ export default function LoginForm() {
 
             console.log("Session saat login:", session);
 
+            if (session?.user?.token) {
+                localStorage.setItem("accessToken", session.user.token);
+            }
+
             if (role) {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
             } else if (tries > 0) {
