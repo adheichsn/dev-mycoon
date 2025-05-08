@@ -27,7 +27,7 @@ export default function ProfilePages() {
 
     if (status === 'authenticated') {
         return (
-            <div className="max-w-5xl mx-auto py-10 px-4">
+            <div className="min-h-screen max-w-5xl mx-auto py-10 px-4">
                 {/* Tab Navigation */}
                 <div className="flex space-x-6 mb-6 text-sm font-medium">
                     {['profile', 'achievement'].map((item) => (

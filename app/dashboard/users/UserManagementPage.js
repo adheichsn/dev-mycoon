@@ -88,6 +88,8 @@ export default function UserManagementPage() {
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },
         { field: "job_position", headerName: "Job Position", flex: 1 },
+        { field: "division", headerName: "Division", flex: 1 },
+        { field: "witel", headerName: "Witel", flex: 1 },
         {
             field: "trex",
             headerName: "Trex",

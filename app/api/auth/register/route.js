@@ -3,9 +3,9 @@ import bcrypt from "bcryptjs";
 
 export async function POST(req) {
     try {
-        const { name, email, password } = await req.json();
+        const { name, email, password, division_id, witel_id } = await req.json();
 
-        if (!name || !email || !password) {
+        if (!name || !email || !password || !division_id || !witel_id) {
             return new Response(JSON.stringify({ message: "All fields are required" }), {
                 status: 400,
                 headers: { "Content-Type": "application/json" },
@@ -29,8 +29,8 @@ export async function POST(req) {
 
         const hashedPassword = await bcrypt.hash(password, 10);
         await db.query(
-            "INSERT INTO users (name, email, password) VALUES (?, ?, ?)",
-            [name, email, hashedPassword]
+            "INSERT INTO users (name, email, password, division_id, witel_id) VALUES (?, ?, ?, ?, ?)",
+            [name, email, hashedPassword, division_id, witel_id]
         );
 
         return new Response(JSON.stringify({ message: "User registered successfully" }), {

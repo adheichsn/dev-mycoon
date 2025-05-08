@@ -56,7 +56,7 @@ export default function ProfileSection() {
             if (res.ok) {
                 setProfile(updatedData);
                 setOpen(false);
-                window.location.reload();
+                window.location.reload(); // optional: replace with fetchProfile() if reload not preferred
             } else {
                 const err = await res.json();
                 console.error('Gagal update profile:', err.error);
@@ -69,7 +69,7 @@ export default function ProfileSection() {
     if (loading) {
         return (
             <div className="flex justify-center items-center h-[50vh]">
-                <CircularProgress color='error' size={70} />
+                <CircularProgress color="error" size={70} />
             </div>
         );
     }
@@ -82,6 +82,18 @@ export default function ProfileSection() {
         );
     }
 
+    // Field yang ingin ditampilkan saja
+    const visibleFields = {
+        name: 'Name',
+        username: 'Username',
+        email: 'Email',
+        location: 'Location',
+        job_position: 'Job Position',
+        trex: 'Trex',
+        division_name: 'Division Name',
+        witel_name: 'Witel Name'
+    };
+
     return (
         <div>
             <div className="flex justify-between items-center mb-4">
@@ -92,10 +104,10 @@ export default function ProfileSection() {
             </div>
 
             <div className="grid grid-cols-2 gap-4 text-sm">
-                {Object.entries(profile).map(([key, val]) => (
+                {Object.entries(visibleFields).map(([key, label]) => (
                     <div key={key}>
-                        <div className="text-gray-500 capitalize">{key.replace(/_/g, ' ')}</div>
-                        <div className="font-semibold">{val || '-'}</div>
+                        <div className="text-gray-500">{label}</div>
+                        <div className="font-semibold">{profile[key] || '-'}</div>
                     </div>
                 ))}
             </div>
