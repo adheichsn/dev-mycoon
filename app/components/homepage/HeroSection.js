@@ -66,7 +66,7 @@ export default function HeroSection() {
                             alt="Illustration"
                             width={500}
                             height={500}
-                            className="rounded-lg w-full h-auto object-contain"
+                            className="rounded-lg w-full max-w-xs md:max-w-md lg:max-w-lg object-contain"
                         />
                     </div>
                 </article>
@@ -106,7 +106,7 @@ export default function HeroSection() {
                         skenario bisnis nyata, profiling pelanggan, dan strategi praktis yang relevan dengan pekerjaan.
                     </p>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-8">
                         {images.map((img, idx) => (
                             <div key={idx} className="rounded-lg overflow-hidden shadow-md">
                                 <Image
@@ -159,7 +159,6 @@ export default function HeroSection() {
                     </div>
                 </div>
             </section>
-
 
             {/* Video Section */}
             <section className="pb-20 pt-15 px-4 md:px-8 lg:px-12">
@@ -220,7 +219,6 @@ export default function HeroSection() {
             <section>
                 <FAQSection />
             </section>
-
         </>
     );
 }
