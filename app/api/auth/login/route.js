@@ -10,7 +10,10 @@ export async function POST(req) {
 
         // Validasi input
         if (!email || !password) {
-            return new Response(JSON.stringify({ message: "Email and password are required" }), { status: 400 });
+            return new Response(
+                JSON.stringify({ message: "Email and password are required" }),
+                { status: 400 }
+            );
         }
 
         // Query untuk mencari user berdasarkan email
@@ -18,7 +21,10 @@ export async function POST(req) {
 
         // Cek jika user ditemukan
         if (users.length === 0) {
-            return new Response(JSON.stringify({ message: "Invalid credentials" }), { status: 401 });
+            return new Response(
+                JSON.stringify({ message: "Invalid credentials" }),
+                { status: 401 }
+            );
         }
 
         const user = users[0];
@@ -26,19 +32,24 @@ export async function POST(req) {
         // Verifikasi password
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) {
-            return new Response(JSON.stringify({ message: "Invalid credentials" }), { status: 401 });
+            return new Response(
+                JSON.stringify({ message: "Invalid credentials" }),
+                { status: 401 }
+            );
         }
 
         // Generate JWT token dan sertakan role di dalam payload
         const token = jwt.sign(
-            { id: user.id, email: user.email, role: user.role }, // Sertakan role
+            { id: user.id, email: user.email, role: user.role },
             JWT_SECRET,
             { expiresIn: "3d" }
         );
 
-        // Kirimkan token dan pesan sukses
+        // Gunakan URL dari variabel lingkungan untuk membuat URL login
+        const loginUrl = `${process.env.NEXT_PUBLIC_BASE_URL}/simulation?token=${token}`;
+
         return new Response(
-            JSON.stringify({ message: "Login successful", token }),
+            JSON.stringify({ message: "Login successful", url: loginUrl }),
             { status: 200 }
         );
     } catch (error) {

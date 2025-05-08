@@ -34,19 +34,20 @@ export const authOptions = {
     secret: process.env.NEXTAUTH_SECRET,
     session: {
         strategy: "jwt",
-        maxAge: 3 * 24 * 60 * 60,
+        maxAge: 3 * 24 * 60 * 60, // 3 days
     },
 
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
+                // Menyimpan informasi user dalam token
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
                 token.profile_picture = user.profile_picture || null;
 
-                // Custom JWT jika dibutuhkan untuk API eksternal
+                // Membuat JWT khusus jika dibutuhkan untuk API eksternal
                 token.customToken = jwt.sign(
                     {
                         id: user.id,
@@ -61,19 +62,20 @@ export const authOptions = {
         },
 
         async session({ session, token }) {
+            // Mengambil token yang sudah dibuat dan mengisinya dalam session
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
-            session.user.token = token.customToken; // JWT custom
+            session.user.token = token.customToken; // JWT custom untuk frontend
             return session;
         },
     },
 
     pages: {
-        signIn: "/pages/login",
-        error: "/error",
+        signIn: "/pages/login", // halaman login kustom
+        error: "/error", // halaman error kustom
     },
 };
 
