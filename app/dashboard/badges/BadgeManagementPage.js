@@ -212,6 +212,10 @@ export default function BadgeManagementPage() {
                     </Button>
                 </DialogActions>
             </Dialog>
+                    {/* Credit Footer */}
+        <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
+            <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
+        </div>
         </div>
     );
 }
