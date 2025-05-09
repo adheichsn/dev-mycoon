@@ -1,18 +1,22 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getToken } from "next-auth/jwt"; // Ganti ini
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 
-// ==========================
-// GET /api/users - Admin only
-// ==========================
 export async function GET(req) {
-    try {
-        const session = await getServerSession(authOptions);
+    const authHeader = req.headers.get("authorization");
 
-        if (!session || session.user.role !== "admin") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+        return NextResponse.json({ error: "Missing token" }, { status: 401 });
+    }
+
+    const token = authHeader.split(" ")[1];
+
+    try {
+        const decoded = jwt.verify(token, process.env.NEXTAUTH_SECRET);
+        if (decoded.role !== "admin") {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
         const [rows] = await db.query(`
@@ -33,20 +37,18 @@ export async function GET(req) {
         `);
 
         return NextResponse.json(rows);
-    } catch (error) {
-        console.error("GET /api/users error:", error);
-        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+
+    } catch (err) {
+        console.error("JWT decode error:", err);
+        return NextResponse.json({ error: "Invalid token" }, { status: 401 });
     }
 }
 
-// ==========================
-// POST /api/users - Admin only
-// ==========================
 export async function POST(req) {
     try {
-        const session = await getServerSession(authOptions);
+        const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
 
-        if (!session || session.user.role !== "admin") {
+        if (!token || token.role !== "admin") {
             return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
         }
 
@@ -67,7 +69,6 @@ export async function POST(req) {
             return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
         }
 
-        // Cek apakah email sudah digunakan
         const [[existing]] = await db.query("SELECT id FROM users WHERE email = ?", [email]);
         if (existing) {
             return NextResponse.json({ error: "Email already exists" }, { status: 409 });

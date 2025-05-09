@@ -1,10 +1,28 @@
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
+import { jwtVerify } from "jose";
 
-// 🔹 GET all badges for a user
-export async function GET(req, props) {
-    const params = await props.params;
-    const { id: userId } = params;
+const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
+
+// 🔐 Fungsi ambil userId dari slug (bisa angka atau JWT)
+async function resolveUserId(slug) {
+    if (/^\d+$/.test(slug)) return slug;
+
+    try {
+        const { payload } = await jwtVerify(
+            slug,
+            new TextEncoder().encode(SECRET)
+        );
+        return payload?.id ?? null;
+    } catch {
+        return null;
+    }
+}
+
+// 🔹 GET: semua badge yang dimiliki user
+export async function GET(_, { params }) {
+    const userId = await resolveUserId(params.slug);
+    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     try {
         const [badges] = await db.query(`
@@ -16,15 +34,15 @@ export async function GET(req, props) {
 
         return NextResponse.json(badges);
     } catch (error) {
-        console.error("GET /users/[id]/badges error:", error);
+        console.error("GET /users/[slug]/badges error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
 
-// 🔹 POST assign badge by label
+// 🔹 POST: kasih badge ke user berdasarkan label
 export async function POST(req, { params }) {
-    const { id } = await params;
-    const userId = id;
+    const userId = await resolveUserId(params.slug);
+    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     try {
         const { badgeLabel } = await req.json();
@@ -32,7 +50,11 @@ export async function POST(req, { params }) {
             return NextResponse.json({ error: "Missing badge label" }, { status: 400 });
         }
 
-        const [[badge]] = await db.query("SELECT id FROM badges WHERE label = ?", [badgeLabel]);
+        const [[badge]] = await db.query(
+            "SELECT id FROM badges WHERE label = ?",
+            [badgeLabel]
+        );
+
         if (!badge) {
             return NextResponse.json({ error: "Badge not found" }, { status: 404 });
         }
@@ -41,6 +63,7 @@ export async function POST(req, { params }) {
             "SELECT id FROM user_badges WHERE user_id = ? AND badge_id = ?",
             [userId, badge.id]
         );
+
         if (existing.length > 0) {
             return NextResponse.json({ message: "Already assigned" }, { status: 200 });
         }
@@ -52,7 +75,7 @@ export async function POST(req, { params }) {
 
         return NextResponse.json({ message: "Badge granted" }, { status: 201 });
     } catch (error) {
-        console.error("POST /users/[id]/badges error:", error);
+        console.error("POST /users/[slug]/badges error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }

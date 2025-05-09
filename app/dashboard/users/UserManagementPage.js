@@ -32,12 +32,24 @@ export default function UserManagementPage() {
     const fetchUsers = async () => {
         setLoading(true);
         try {
-            const res = await fetch("/api/users", { credentials: "include" });
+            const token = localStorage.getItem('accessToken');
+            if (!token) throw new Error("Unauthorized: No token found");
+
+            const res = await fetch("/api/users", {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+
             const data = await res.json();
 
             const usersWithBadges = await Promise.all(
                 data.map(async (user) => {
-                    const badgeRes = await fetch(`/api/users/${user.id}/badges`);
+                    const badgeRes = await fetch(`/api/users/${user.id}/badges`, {
+                        headers: {
+                            Authorization: `Bearer ${token}`,
+                        },
+                    });
                     const badges = await badgeRes.json();
                     return { ...user, badges };
                 })
@@ -51,6 +63,7 @@ export default function UserManagementPage() {
             setLoading(false);
         }
     };
+
 
     useEffect(() => {
         fetchUsers();

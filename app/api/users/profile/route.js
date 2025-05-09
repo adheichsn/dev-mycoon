@@ -30,8 +30,8 @@ export async function GET(req) {
     try {
         const [rows] = await db.query(`
             SELECT u.id, u.name, u.email, u.username, u.location, u.job_position, u.trex,
-                   u.division_id, d.name AS division_name,
-                   u.witel_id, w.name AS witel_name
+            u.division_id, d.name AS division_name,
+            u.witel_id, w.name AS witel_name
             FROM users u
             LEFT JOIN divisions d ON u.division_id = d.id
             LEFT JOIN witels w ON u.witel_id = w.id

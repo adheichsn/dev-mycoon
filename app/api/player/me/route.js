@@ -1,14 +1,47 @@
+import { getToken } from 'next-auth/jwt';
+import { jwtVerify } from 'jose';
 import { db } from '@/lib/db';
 import { NextResponse } from 'next/server';
 
-export async function GET(req, props) {
-    const params = await props.params;
-    const { userId } = params;
+export async function GET(req) {
+    let userId = null;
 
+    // 1. Coba ambil token dari NextAuth session (cookie atau bearer)
+    const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+    if (token?.id) {
+        userId = token.id;
+    }
+
+    // 2. Kalau token NextAuth gagal, coba baca customToken dari Authorization
+    if (!userId) {
+        const authHeader = req.headers.get('authorization');
+        const bearerToken = authHeader?.split(' ')[1];
+
+        if (bearerToken) {
+            try {
+                const { payload } = await jwtVerify(
+                    bearerToken,
+                    new TextEncoder().encode(process.env.NEXTAUTH_SECRET)
+                );
+
+                if (payload?.id) {
+                    userId = payload.id;
+                }
+            } catch (err) {
+                console.error('CustomToken invalid:', err.message);
+            }
+        }
+    }
+
+    // 3. Kalau tetap nggak dapat userId, return unauthorized
+    if (!userId) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    // 4. Lanjut fetch data user & players
     try {
         const connection = await db.getConnection();
 
-        // 1. Ambil data user lengkap (termasuk division dan witel)
         const [userRows] = await connection.execute(`
             SELECT 
                 users.id AS user_id,
@@ -27,12 +60,10 @@ export async function GET(req, props) {
 
         const userInfo = userRows[0];
 
-        // 2. Ambil semua player milik user
         const [players] = await connection.execute(`
             SELECT * FROM players WHERE user_id = ?
         `, [userId]);
 
-        // 3. Ambil journal entries berdasarkan player_ids
         const playerIds = players.map(p => p.id);
         let journals = [];
 
@@ -53,7 +84,6 @@ export async function GET(req, props) {
             }, {});
         }
 
-        // 4. Gabungkan journal ke masing-masing player
         const playerData = players.map(player => ({
             ...player,
             journalDatas: journals[player.id] || []
