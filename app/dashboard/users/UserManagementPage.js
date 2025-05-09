@@ -11,8 +11,10 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import { DataGrid } from "@mui/x-data-grid";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
+import PlayerProgressModal from "../modal/PlayerProgressModal";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -20,6 +22,7 @@ export default function UserManagementPage() {
     const [deleteUser, setDeleteUser] = useState(null);
     const [assignTarget, setAssignTarget] = useState(null);
     const [loading, setLoading] = useState(false);
+    const [selectedProgressUser, setSelectedProgressUser] = useState(null);
     const [snackbar, setSnackbar] = useState({
         open: false,
         message: "",
@@ -146,6 +149,14 @@ export default function UserManagementPage() {
                     >
                         <AddCircleIcon fontSize="small" />
                     </IconButton>
+                    <IconButton
+                        size="small"
+                        onClick={() => setSelectedProgressUser(params.row)}
+                        color="info"
+                    >
+                        <VisibilityIcon fontSize="small" />
+                    </IconButton>
+
                 </div>
             ),
         },
@@ -201,6 +212,13 @@ export default function UserManagementPage() {
                 />
             )}
 
+            {selectedProgressUser && (
+                <PlayerProgressModal
+                    user={selectedProgressUser}
+                    onClose={() => setSelectedProgressUser(null)}
+                />
+            )}
+
             {deleteUser && (
                 <ConfirmDeleteDialog
                     open={!!deleteUser}
@@ -232,10 +250,10 @@ export default function UserManagementPage() {
                 </Alert>
             </Snackbar>
 
-        {/* Credit Footer */}
-        <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
-            <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
-        </div>
+            {/* Credit Footer */}
+            <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
+                <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
+            </div>
         </div>
     );
 }

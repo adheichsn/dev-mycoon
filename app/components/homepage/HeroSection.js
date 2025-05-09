@@ -44,10 +44,10 @@ export default function HeroSection() {
             <div className="pt-20">
                 <article className="max-w-7xl mx-auto flex flex-col-reverse md:flex-row gap-8 items-center justify-between px-4 md:px-8 lg:px-12 bg-[#F2F2F2] mb-10 lg:mb-20 py-8 rounded-3xl">
                     <div className="md:w-[55%] flex flex-col gap-6 md:gap-8">
-                        <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold text-[#1E1E1E]">
+                        <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold text-[#1E1E1E]">
                             Level Up Your Consultative Selling Game!
                         </h1>
-                        <p className="text-base md:text-lg lg:text-xl text-[#585981]">
+                        <p className="text-base md:text-lg lg:text-xl text-[#585981] font-bold">
                             Game-based learning interaktif untuk membantumu menguasai consultative selling secara praktis, seru, dan aplikatif – dirancang khusus untuk AM & HOTD Telkom.
                         </p>
                         <div>
@@ -76,10 +76,10 @@ export default function HeroSection() {
             <section className="pb-20 pt-10 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
                     <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
-                        Mengapa Perlu <span className="text-red-700">KYUBI</span>?
+                        Mengapa Perlu MyCoon?
                     </h2>
-                    <p className="text-lg text-center text-gray-600">
-                        <span className="text-red-700">KYUBI</span> adalah solusi simulasi interaktif untuk berlatih strategi secara aman, realistis, dan aplikatif.
+                    <p className="text-lg text-center text-gray-600 font-bold">
+                        MyCoon adalah solusi simulasi interaktif untuk berlatih strategi secara aman, realistis, dan aplikatif.
                     </p>
 
                     <div className="mt-10">
@@ -99,10 +99,10 @@ export default function HeroSection() {
             <section className="pb-20 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
                     <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
-                        Apa Itu <span className="text-red-700">KYUBI</span>?
+                        Apa Itu MyCoon?
                     </h2>
-                    <p className="text-lg text-center text-gray-600 mb-12">
-                        <span className="text-red-700">KYUBI</span> adalah game simulasi pembelajaran untuk AM & HOTD Telkom, yang mengajarkan consultative selling melalui
+                    <p className="text-lg text-center text-gray-600 mb-12 font-bold">
+                        MyCoon adalah game simulasi pembelajaran untuk AM & HOTD Telkom, yang mengajarkan consultative selling melalui
                         skenario bisnis nyata, profiling pelanggan, dan strategi praktis yang relevan dengan pekerjaan.
                     </p>
 
@@ -126,9 +126,9 @@ export default function HeroSection() {
             <section className="bg-gray-100 py-16 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
                     <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
-                        5 Fitur Kunci <span className="text-red-700">KYUBI</span>
+                        5 Fitur Kunci MyCoon
                     </h2>
-                    <p className="text-lg text-center text-gray-600 mb-12">
+                    <p className="text-lg text-center text-gray-600 mb-12 font-bold">
                         Lima fitur yang dirancang untuk bantu kamu belajar consultative selling dengan cara yang fun dan efektif.
                     </p>
 
@@ -164,15 +164,15 @@ export default function HeroSection() {
             <section className="pb-20 pt-15 px-4 md:px-8 lg:px-12">
                 <div className="max-w-7xl mx-auto">
                     <h2 className="text-4xl md:text-5xl font-extrabold text-center mb-5">
-                        Intip Keseruan di <span className="text-red-700">KYUBI</span>
+                        Intip Keseruan di MyCoon
                     </h2>
-                    <p className="text-lg text-center text-gray-600">
-                        <span className="text-red-700">KYUBI</span> adalah solusi simulasi interaktif untuk berlatih strategi secara aman, realistis, dan aplikatif.
+                    <p className="text-lg text-center text-gray-600 font-bold">
+                        MyCoon adalah solusi simulasi interaktif untuk berlatih strategi secara aman, realistis, dan aplikatif.
                     </p>
 
                     <div className="mt-5">
                         <div className="relative w-full aspect-[3/2]">
-                            <video
+                            {/* <video
                                 src="/video/furina.mp4"
                                 autoPlay
                                 loop
@@ -180,7 +180,15 @@ export default function HeroSection() {
                                 playsInline
                                 controls
                                 className="rounded-xl object-cover w-full h-full"
-                            />
+                            /> */}
+                            <iframe
+                                src="https://www.youtube.com/embed/VQRLujxTm3c"
+                                className="w-full h-full rounded-xl"
+                                title="YouTube video"
+                                frameBorder="0"
+                                allow="autoplay; encrypted-media"
+                                allowFullScreen
+                            ></iframe>
                         </div>
                     </div>
                 </div>
@@ -204,9 +212,9 @@ export default function HeroSection() {
                     <div className="text-center md:text-left md:w-1/2">
                         <h2 className="text-4xl md:text-4xl font-extrabold mb-5">
                             Belajar Lebih Mudah <br className="hidden md:block" />
-                            Bareng <span className="text-red-700">KYUBI</span>
+                            Bareng MyCoon
                         </h2>
-                        <p className="text-gray-600 text-lg mb-6">
+                        <p className="text-gray-600 text-lg mb-6 font-bold">
                             AI Coach yang memberikan feedback cepat untuk memudahkan penguasaan skill consultative selling.
                         </p>
                         <Link href="/simulation" className="bg-red-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-red-700 transition">

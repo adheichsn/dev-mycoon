@@ -1,12 +1,35 @@
 import { db } from '@/lib/db';
-import { NextResponse } from 'next/server';
+import jwt from 'jsonwebtoken';
+
+const JWT_SECRET = process.env.JWT_SECRET;
+
+// Ambil user dari header Authorization Bearer Token
+async function getUserFromToken(req) {
+    const authHeader = req.headers.get("authorization");
+    if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+
+    const token = authHeader.split(" ")[1];
+    try {
+        return jwt.verify(token, JWT_SECRET); // JWT harus punya 'id' di payload
+    } catch {
+        return null;
+    }
+}
 
 export async function POST(req) {
-    try {
-        const body = await req.json();
+    const connection = await db.getConnection();
 
+    try {
+        const user = await getUserFromToken(req);
+        if (!user) {
+            return new Response(JSON.stringify({ error: "Unauthorized" }), {
+                status: 401,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+
+        const body = await req.json();
         const {
-            userId,
             gameStageProgress,
             targetCompanySelected,
             ivcaCompanyResult,
@@ -15,21 +38,22 @@ export async function POST(req) {
             probingScore = 0,
             solutionScore = 0,
             objectionAndClosingScore = 0,
-            journalDatas = []
+            journalDatas = [],
+            scenarioData = null
         } = body;
 
-        if (!userId) {
-            return NextResponse.json({ error: "userId is required" }, { status: 400 });
+        // Pastikan user valid
+        const [userRows] = await connection.execute(`SELECT id FROM users WHERE id = ?`, [user.id]);
+        if (userRows.length === 0) {
+            return new Response(JSON.stringify({ error: "User not found" }), {
+                status: 404,
+                headers: { "Content-Type": "application/json" },
+            });
         }
 
-        const connection = await db.getConnection();
         await connection.beginTransaction();
 
-        const [user] = await connection.execute(`SELECT id FROM users WHERE id = ?`, [userId]);
-        if (user.length === 0) {
-            throw new Error("User not found");
-        }
-
+        // Simpan player
         const [playerResult] = await connection.execute(`
             INSERT INTO players (
                 user_id,
@@ -40,10 +64,11 @@ export async function POST(req) {
                 rapport_score,
                 probing_score,
                 solution_score,
-                objection_and_closing_score
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                objection_and_closing_score,
+                scenario_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
-            userId,
+            user.id,
             gameStageProgress || null,
             targetCompanySelected || null,
             ivcaCompanyResult || null,
@@ -51,11 +76,13 @@ export async function POST(req) {
             rapportScore,
             probingScore,
             solutionScore,
-            objectionAndClosingScore
+            objectionAndClosingScore,
+            scenarioData ? JSON.stringify(scenarioData) : null
         ]);
 
         const playerId = playerResult.insertId;
 
+        // Simpan journals
         for (const journal of journalDatas) {
             if (journal.gameStage && journal.content) {
                 await connection.execute(`
@@ -65,13 +92,74 @@ export async function POST(req) {
             }
         }
 
-        await connection.commit();
-        connection.release();
+        // Simpan skenario ke relational tables
+        if (scenarioData?.sceneScenarioDataRoots && Array.isArray(scenarioData.sceneScenarioDataRoots)) {
+            for (const scene of scenarioData.sceneScenarioDataRoots) {
+                await connection.execute(`
+                    INSERT INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON DUPLICATE KEY UPDATE scene_identity = scene_identity
+                `, [
+                    scene.sceneIdentity,
+                    scene.stage,
+                    scene.sceneProgress,
+                    scene.introductionStory,
+                    scene.knowledgeGain || null,
+                    scene.agentAIHint || null
+                ]);
 
-        return NextResponse.json({ message: 'Player data saved', playerId }, { status: 201 });
+                const [sceneRow] = await connection.execute(
+                    `SELECT id FROM scenes WHERE scene_identity = ?`,
+                    [scene.sceneIdentity]
+                );
+                const sceneId = sceneRow[0]?.id;
+
+                // Simpan dialogues
+                for (const dialogue of scene.dialogueData || []) {
+                    await connection.execute(`
+                        INSERT INTO dialogues (scene_id, speaker_name, narration_text)
+                        VALUES (?, ?, ?)
+                    `, [sceneId, dialogue.speakerName, dialogue.narationText]);
+                }
+
+                // Simpan decisions dan optionDatas
+                if (scene.decisionData) {
+                    const [decisionResult] = await connection.execute(`
+                        INSERT INTO decisions (scene_id, question)
+                        VALUES (?, ?)
+                    `, [sceneId, scene.decisionData.question]);
+
+                    const decisionId = decisionResult.insertId;
+
+                    for (const option of scene.decisionData.optionDatas || []) {
+                        await connection.execute(`
+                            INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
+                            VALUES (?, ?, ?, ?)
+                        `, [
+                            decisionId,
+                            option.optionText,
+                            option.score,
+                            option.nextSceneIdentity
+                        ]);
+                    }
+                }
+            }
+        }
+
+        await connection.commit();
+        return new Response(JSON.stringify({ message: "Player + scenario saved", playerId }), {
+            status: 201,
+            headers: { "Content-Type": "application/json" },
+        });
 
     } catch (err) {
-        console.error(err);
-        return NextResponse.json({ error: err.message }, { status: 500 });
+        await connection.rollback();
+        console.error("❌ Failed to save player:", err);
+        return new Response(JSON.stringify({ error: "Internal server error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+        });
+    } finally {
+        connection.release();
     }
 }
