@@ -20,7 +20,8 @@ async function resolveUserId(slug) {
 }
 
 // 🔹 GET: semua badge yang dimiliki user
-export async function GET(_, { params }) {
+export async function GET(_, props) {
+    const params = await props.params;
     const userId = await resolveUserId(params.slug);
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -40,7 +41,8 @@ export async function GET(_, { params }) {
 }
 
 // 🔹 POST: kasih badge ke user berdasarkan label
-export async function POST(req, { params }) {
+export async function POST(req, props) {
+    const params = await props.params;
     const userId = await resolveUserId(params.slug);
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 

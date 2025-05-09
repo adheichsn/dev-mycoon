@@ -34,7 +34,8 @@ async function resolveUserId(slug) {
     }
 }
 
-export async function DELETE(req, { params }) {
+export async function DELETE(req, props) {
+    const params = await props.params;
     const isAdmin = await requireAdminFromToken(req);
     if (!isAdmin) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 403 });

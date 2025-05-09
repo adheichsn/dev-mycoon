@@ -18,7 +18,8 @@ async function getUserIdFromSlug(slug) {
 }
 
 // GET: Ambil data user + players
-export async function GET(_, { params }) {
+export async function GET(_, props) {
+    const params = await props.params;
     const userId = await getUserIdFromSlug(params.slug);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -87,7 +88,8 @@ export async function GET(_, { params }) {
 }
 
 // POST: Tambahkan player baru
-export async function POST(req, { params }) {
+export async function POST(req, props) {
+    const params = await props.params;
     const userId = await getUserIdFromSlug(params.slug);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -120,7 +122,8 @@ export async function POST(req, { params }) {
 }
 
 // PUT: Update progress, score, atau jurnal
-export async function PUT(req, { params }) {
+export async function PUT(req, props) {
+    const params = await props.params;
     const userId = await getUserIdFromSlug(params.slug);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -193,7 +196,8 @@ export async function PUT(req, { params }) {
 }
 
 // DELETE: Hapus player
-export async function DELETE(req, { params }) {
+export async function DELETE(req, props) {
+    const params = await props.params;
     const userId = await getUserIdFromSlug(params.slug);
     if (!userId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
