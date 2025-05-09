@@ -280,7 +280,7 @@ export default function RegisterForm() {
                     <h2 className="text-2xl font-semibold mb-6">
                         Ging gang, gooli, gooli, gooli, gooli, Ging gang goo, Ging gang goo
                     </h2>
-                    <video
+                    {/* <video
                         src="/video/furina.mp4"
                         autoPlay
                         loop
@@ -290,6 +290,12 @@ export default function RegisterForm() {
                         width="400"
                         height="300"
                         className="rounded-md"
+                    /> */}
+                    <Image 
+                        src="/image/jujutsulogo.png"
+                        width={600}
+                        height={600}
+                        alt="logo"
                     />
                 </div>
             </div>
