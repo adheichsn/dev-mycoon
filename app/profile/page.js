@@ -1,4 +1,3 @@
-import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
 import ProfilePages from "./ProfilePages";
 
@@ -14,7 +13,6 @@ export default function page() {
             <div className="pt-20">
                 <ProfilePages />
             </div>
-            <Footer />
         </div>
     )
 }

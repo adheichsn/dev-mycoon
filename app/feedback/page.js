@@ -11,7 +11,7 @@ export default function page() {
     return (
         <>
             <Navbar />
-            <div className="pt-20">
+            <div className="pt-20 min-h-screen">
                 <FeedbackPage />
             </div>
             <Footer />

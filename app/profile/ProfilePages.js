@@ -1,15 +1,30 @@
 'use client';
-import { CircularProgress } from '@mui/material';
+
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import AchievementSection from './components/AchievementSection';
+import {
+    Box,
+    CircularProgress,
+    Drawer,
+    IconButton,
+    useMediaQuery,
+    useTheme,
+} from '@mui/material';
+import MenuIcon from '@mui/icons-material/Menu';
+import SidebarMenu from './components/SidebarMenu';
 import ProfileSection from './components/ProfileSection';
+import AchievementSection from './components/AchievementSection';
+import Footer from '../components/Footer';
 
 export default function ProfilePages() {
     const { data: session, status } = useSession();
     const router = useRouter();
     const [tab, setTab] = useState('profile');
+    const [drawerOpen, setDrawerOpen] = useState(false);
+
+    const theme = useTheme();
+    const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
     useEffect(() => {
         if (status === 'unauthenticated') {
@@ -19,36 +34,60 @@ export default function ProfilePages() {
 
     if (status === 'loading') {
         return (
-            <div className="h-screen flex justify-center items-center">
-                <CircularProgress color='error' size={70}/>
-            </div>
+            <Box className="h-screen flex justify-center items-center">
+                <CircularProgress color="error" size={70} />
+            </Box>
         );
     }
 
-    if (status === 'authenticated') {
-        return (
-            <div className="min-h-screen max-w-5xl mx-auto py-10 px-4">
-                {/* Tab Navigation */}
-                <div className="flex space-x-6 mb-6 text-sm font-medium">
-                    {['profile', 'achievement'].map((item) => (
-                        <button
-                            key={item}
-                            onClick={() => setTab(item)}
-                            className={`pb-2 capitalize ${
-                                tab === item ? 'border-b-2 border-red-500 text-black' : 'text-gray-500'
-                            }`}
-                        >
-                            {item}
-                        </button>
-                    ))}
-                </div>
+    if (status !== 'authenticated') return null;
 
-                {/* Tab Content */}
+    return (
+        <Box sx={{ minHeight: '100vh', backgroundColor: '#f5f5f5', display: 'flex' }}>
+            {/* Sidebar for desktop */}
+            {!isMobile && <SidebarMenu tab={tab} setTab={setTab} />}
+
+            {/* Drawer for mobile */}
+            {isMobile && (
+                <>
+                    <IconButton
+                        onClick={() => setDrawerOpen(true)}
+                        sx={{ position: 'fixed', top: 16, left: 16, zIndex: 1200 }}
+                    >
+                        <MenuIcon />
+                    </IconButton>
+                    <Drawer
+                        anchor="left"
+                        open={drawerOpen}
+                        onClose={() => setDrawerOpen(false)}
+                    >
+                        <SidebarMenu
+                            tab={tab}
+                            setTab={(newTab) => {
+                                setTab(newTab);
+                                setDrawerOpen(false);
+                            }}
+                        />
+                    </Drawer>
+                </>
+            )}
+
+            {/* Main Content */}
+            <Box
+                flex={1}
+                p={{ xs: 3, sm: 6 }}
+                mt={isMobile ? 10 : 0}
+                sx={{
+                    width: '100%',
+                    display: 'flex',
+                    flexDirection: 'column',
+                }}
+            >
                 {tab === 'profile' && <ProfileSection />}
                 {tab === 'achievement' && <AchievementSection />}
-            </div>
-        );
-    }
+                <Footer />
+            </Box>
+        </Box>
+    );
 
-    return null;
 }

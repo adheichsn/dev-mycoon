@@ -4,13 +4,14 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import BadgeModal from '../modal/BadgeModal';
 import {
-    Grid,
-    Card,
-    CardMedia,
-    CardContent,
+    Box,
     Typography,
     CircularProgress,
-    Tooltip,
+    Card,
+    CardContent,
+    CardMedia,
+    Grid,
+    Paper,
 } from '@mui/material';
 
 export default function AchievementSection() {
@@ -29,7 +30,7 @@ export default function AchievementSection() {
                 const data = await res.json();
                 setBadges(data);
             } catch (err) {
-                console.error('❌ Badge fetch error:', err);
+                console.error('Badge fetch error:', err);
             } finally {
                 setLoading(false);
             }
@@ -39,84 +40,81 @@ export default function AchievementSection() {
 
     if (loading) {
         return (
-            <div className="flex justify-center items-center h-[50vh]">
+            <Box display="flex" justifyContent="center" py={10}>
                 <CircularProgress color="error" />
-            </div>
+            </Box>
         );
     }
 
-    const ownedBadges = badges.filter(b => b.owned);
-    const lockedBadges = badges.filter(b => !b.owned);
+    const ownedBadges = badges.filter((b) => b.owned);
+    const lockedBadges = badges.filter((b) => !b.owned);
 
-    const renderBadgeGrid = (badgeList, isOwned = true) => (
-        <Grid container spacing={3}>
+    const renderBadgeList = (badgeList, isOwned = true) => (
+        <Box display="flex" flexDirection="column" gap={2}>
             {badgeList.map((badge, idx) => (
-                <Grid item key={idx} xs={12} sm={6} md={3}>
-                    <Tooltip title={isOwned ? 'Klik untuk detail' : 'Belum dimiliki'} arrow>
-                        <Card
-                            onClick={() => isOwned && setSelectedBadge(badge)}
-                            sx={{
-                                cursor: isOwned ? 'pointer' : 'default',
-                                opacity: isOwned ? 1 : 0.5,
-                                transition: 'transform 0.2s ease-in-out',
-                                '&:hover': {
-                                    transform: isOwned ? 'scale(1.03)' : 'none',
-                                },
-                            }}
-                        >
-                            <CardMedia
-                                component="img"
-                                height="140"
-                                image={badge.image_url}
-                                alt={badge.label}
-                                sx={{
-                                    objectFit: 'contain',
-                                    filter: isOwned ? 'none' : 'grayscale(100%)',
-                                    p: 2,
-                                }}
-                            />
-                            <CardContent>
-                                <Typography variant="subtitle1" fontWeight="bold">
-                                    {badge.label}
-                                </Typography>
-                                <Typography variant="body2" color="text.secondary">
-                                    {badge.description}
-                                </Typography>
-                            </CardContent>
-                        </Card>
-                    </Tooltip>
-                </Grid>
+                <Card
+                    key={idx}
+                    onClick={() => isOwned && setSelectedBadge(badge)}
+                    sx={{
+                        display: 'flex',
+                        cursor: isOwned ? 'pointer' : 'default',
+                        opacity: isOwned ? 1 : 0.6,
+                        filter: isOwned ? 'none' : 'grayscale(100%)',
+                        transition: 'transform 0.2s',
+                        '&:hover': {
+                            transform: isOwned ? 'scale(1.01)' : 'none',
+                        },
+                    }}
+                >
+                    <CardMedia
+                        component="img"
+                        image={badge.image_url}
+                        alt={badge.label}
+                        sx={{ width: 200, objectFit: 'contain', p: 2 }}
+                    />
+                    <CardContent sx={{ flex: 1 }}>
+                        <Typography variant="subtitle1" fontWeight="bold">
+                            {badge.label}
+                        </Typography>
+                        <Typography variant="body2" color="text.secondary">
+                            {badge.description}
+                        </Typography>
+                    </CardContent>
+                </Card>
             ))}
-        </Grid>
+        </Box>
     );
 
     return (
-        <div className="px-4 py-8">
-            <Typography variant="h5" fontWeight="bold" gutterBottom>
-                Achievements
-            </Typography>
+        <Box px={{ xs: 2, md: 4 }} py={4}>
+            <Paper elevation={2} sx={{ p: 3 }}>
+                <Typography variant="h6" fontWeight="bold" mb={2}>
+                    Pencapaian
+                </Typography>
 
-            {ownedBadges.length > 0 && (
-                <>
-                    <Typography variant="subtitle1" fontWeight="medium" gutterBottom>
-                        Your Badges
-                    </Typography>
-                    {renderBadgeGrid(ownedBadges, true)}
-                </>
-            )}
+                {ownedBadges.length > 0 && (
+                    <>
+                        <Typography variant="subtitle1" fontWeight="medium" mb={2}>
+                            Selamat! Badge ini sudah unlocked
+                        </Typography>
+                        {renderBadgeList(ownedBadges, true)}
+                    </>
+                )}
 
-            {lockedBadges.length > 0 && (
-                <>
-                    <Typography variant="subtitle1" fontWeight="medium" gutterBottom mt={6}>
-                        Locked Badges
-                    </Typography>
-                    {renderBadgeGrid(lockedBadges, false)}
-                </>
-            )}
+                {lockedBadges.length > 0 && (
+                    <>
+                        <Typography variant="subtitle1" fontWeight="medium" mt={5} mb={2}>
+                            Terkunci. Capai target untuk membukanya
+                        </Typography>
+                        {renderBadgeList(lockedBadges, false)}
+                    </>
+                )}
+            </Paper>
 
+            {/* Modal Detail */}
             {selectedBadge && (
                 <BadgeModal badge={selectedBadge} onClose={() => setSelectedBadge(null)} />
             )}
-        </div>
+        </Box>
     );
 }

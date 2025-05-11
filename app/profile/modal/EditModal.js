@@ -1,8 +1,21 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import {
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
+    TextField,
+    Select,
+    MenuItem,
+    Button,
+    Grid,
+    InputLabel,
+    FormControl,
+} from '@mui/material';
+import { useEffect, useState } from 'react';
 
-export default function EditModal({ title, onClose, data, onSave }) {
+export default function EditModal({ onClose, data, onSave, open = true }) {
     const [form, setForm] = useState({
         id: data.id,
         name: data.name || '',
@@ -52,7 +65,6 @@ export default function EditModal({ title, onClose, data, onSave }) {
             alert("Name and Username are required.");
             return;
         }
-
         try {
             await onSave(form);
             onClose();
@@ -62,78 +74,78 @@ export default function EditModal({ title, onClose, data, onSave }) {
     };
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 px-4">
-            <div className="bg-white p-6 rounded-lg w-full max-w-md shadow-lg">
-                <h2 className="text-xl font-semibold mb-6">{title}</h2>
-                <form onSubmit={handleSubmit} className="space-y-4">
-                    {[
-                        { label: "Name", name: "name", readOnly: false, required: true },
-                        { label: "Email", name: "email", readOnly: false },
-                        { label: "Username", name: "username", readOnly: false, required: true },
-                        { label: "Location", name: "location", readOnly: false },
-                        { label: "Job Position", name: "job_position", readOnly: false },
-                        { label: "Trex", name: "trex", readOnly: false },
-                    ].map(({ label, name, readOnly, required }) => (
-                        <div key={name}>
-                            <label className="block text-sm mb-1">{label}</label>
-                            <input
-                                name={name}
-                                value={form[name]}
-                                onChange={handleChange}
-                                readOnly={readOnly}
-                                required={required}
-                                className={`w-full p-2 border rounded ${readOnly ? 'bg-gray-100 cursor-not-allowed' : ''}`}
-                            />
-                        </div>
-                    ))}
+        <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+            <form onSubmit={handleSubmit}>
+                <DialogTitle>Edit Profile</DialogTitle>
+                <DialogContent dividers>
+                    <Grid container spacing={2}>
+                        {[
+                            { label: 'Name', name: 'name', required: true },
+                            { label: 'Email', name: 'email' },
+                            { label: 'Username', name: 'username', required: true },
+                            { label: 'Location', name: 'location' },
+                            { label: 'Job Position', name: 'job_position' },
+                            { label: 'Trex', name: 'trex' },
+                        ].map(({ label, name, required }) => (
+                            <Grid item xs={12} key={name}>
+                                <TextField
+                                    fullWidth
+                                    label={label}
+                                    name={name}
+                                    value={form[name]}
+                                    onChange={handleChange}
+                                    required={required}
+                                />
+                            </Grid>
+                        ))}
 
-                    <div>
-                        <label className="block text-sm mb-1">Division</label>
-                        <select
-                            name="division_id"
-                            value={form.division_id}
-                            onChange={handleChange}
-                            className="w-full p-2 border rounded"
-                        >
-                            <option value="">Select Division</option>
-                            {divisions.map((div) => (
-                                <option key={div.id} value={div.id}>{div.name}</option>
-                            ))}
-                        </select>
-                    </div>
+                        <Grid item xs={12}>
+                            <FormControl fullWidth>
+                                <InputLabel>Division</InputLabel>
+                                <Select
+                                    name="division_id"
+                                    value={form.division_id}
+                                    onChange={handleChange}
+                                    label="Division"
+                                >
+                                    <MenuItem value="">
+                                        <em>Select Division</em>
+                                    </MenuItem>
+                                    {divisions.map((d) => (
+                                        <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                        </Grid>
 
-                    <div>
-                        <label className="block text-sm mb-1">Witel</label>
-                        <select
-                            name="witel_id"
-                            value={form.witel_id}
-                            onChange={handleChange}
-                            className="w-full p-2 border rounded"
-                        >
-                            <option value="">Select Witel</option>
-                            {witels.map((witel) => (
-                                <option key={witel.id} value={witel.id}>{witel.name}</option>
-                            ))}
-                        </select>
-                    </div>
+                        <Grid item xs={12}>
+                            <FormControl fullWidth>
+                                <InputLabel>Witel</InputLabel>
+                                <Select
+                                    name="witel_id"
+                                    value={form.witel_id}
+                                    onChange={handleChange}
+                                    label="Witel"
+                                >
+                                    <MenuItem value="">
+                                        <em>Select Witel</em>
+                                    </MenuItem>
+                                    {witels.map((w) => (
+                                        <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                        </Grid>
+                    </Grid>
+                </DialogContent>
 
-                    <div className="flex justify-end space-x-3 pt-4">
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            className="px-4 py-2 border rounded text-gray-600 hover:bg-gray-100 transition"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            className="px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700 transition"
-                        >
-                            Save
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
+                <DialogActions>
+                    <Button onClick={onClose}>Cancel</Button>
+                    <Button type="submit" variant="contained" color="error">
+                        Save
+                    </Button>
+                </DialogActions>
+            </form>
+        </Dialog>
     );
 }

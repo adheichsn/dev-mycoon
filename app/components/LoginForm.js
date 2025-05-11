@@ -1,10 +1,11 @@
-"use client";
+'use client';
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { signIn, getSession } from "next-auth/react";
 import Link from "next/link";
 import Image from "next/image";
+
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import Visibility from "@mui/icons-material/Visibility";
@@ -28,10 +29,6 @@ export default function LoginForm() {
         if (remember && savedEmail) {
             setEmail(savedEmail);
             setRememberMe(true);
-            setTimeout(() => {
-                const passwordInput = document.getElementById("password");
-                if (passwordInput) passwordInput.focus();
-            }, 100);
         }
     }, []);
 
@@ -41,7 +38,7 @@ export default function LoginForm() {
 
         const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
         if (!isValidEmail) {
-            setMessage("Invalid email format. Please use a valid email address.");
+            setMessage("Invalid email format.");
             setType("error");
             setOpen(true);
             setLoading(false);
@@ -60,7 +57,6 @@ export default function LoginForm() {
             redirect: false,
             email,
             password,
-            callbackUrl: "/simulation",
         });
 
         if (res?.error) {
@@ -71,12 +67,9 @@ export default function LoginForm() {
             return;
         }
 
-        // Tunggu session
         const checkSession = async (tries = 5) => {
             const session = await getSession();
             const role = session?.user?.role;
-
-            console.log("Session saat login:", session);
 
             if (session?.user?.token) {
                 localStorage.setItem("accessToken", session.user.token);
@@ -87,7 +80,7 @@ export default function LoginForm() {
             } else if (tries > 0) {
                 setTimeout(() => checkSession(tries - 1), 500);
             } else {
-                setMessage("Failed to retrieve session. Please try again.");
+                setMessage("Failed to retrieve session.");
                 setType("error");
                 setOpen(true);
             }
@@ -99,9 +92,13 @@ export default function LoginForm() {
     };
 
     return (
-        <div className="flex min-h-screen">
-            {/* Left */}
-            <div className="w-full md:w-1/2 flex items-center justify-center bg-white px-6">
+        <div className="flex min-h-screen w-full">
+            {/* LEFT SECTION */}
+            <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
+                {/* Background */}
+                <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0" />
+
+                {/* Snackbar */}
                 <Snackbar
                     open={open}
                     autoHideDuration={4000}
@@ -113,16 +110,17 @@ export default function LoginForm() {
                     </Alert>
                 </Snackbar>
 
-                <form onSubmit={handleSubmit} className="w-full max-w-sm">
+                {/* Form */}
+                <form onSubmit={handleSubmit} className="relative z-10 w-full max-w-sm">
                     <div className="flex justify-center mb-6">
                         <Link href="/">
-                            <Image src="/image/mdl.png" alt="Logo" width={300} height={100} />
+                            <Image src="/image/corpu.png" alt="Logo" width={300} height={100} />
                         </Link>
                     </div>
 
-                    <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Welcome Back!</h2>
+                    <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Selamat Datang!</h2>
                     <p className="text-sm text-gray-500 text-center mb-6">
-                        Access your learning journey and unlock new opportunities.
+                        Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
 
                     <div className="mb-4">
@@ -132,25 +130,25 @@ export default function LoginForm() {
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             required
-                            placeholder="Enter email"
+                            placeholder="Masukkan email"
                             className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500"
                         />
                     </div>
 
                     <div className="mb-4 relative">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+                        <label className="block text-sm font-medium text-gray-700 mb-1">Kata Sandi</label>
                         <input
                             id="password"
                             type={showPassword ? "text" : "password"}
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             required
-                            placeholder="Enter password"
+                            placeholder="Kata Sandi"
                             className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500"
                         />
                         <span
                             className="absolute right-3 top-9 cursor-pointer text-gray-500"
-                            onClick={() => setShowPassword((prev) => !prev)}
+                            onClick={() => setShowPassword(!showPassword)}
                         >
                             {showPassword ? <VisibilityOff /> : <Visibility />}
                         </span>
@@ -164,9 +162,9 @@ export default function LoginForm() {
                                 checked={rememberMe}
                                 onChange={(e) => setRememberMe(e.target.checked)}
                             />
-                            <span>Remember Me</span>
+                            <span>Ingatkan Saya</span>
                         </label>
-                        <Link href="/forgot-password" className="text-red-600 hover:underline">Forgot password?</Link>
+                        <Link href="/forgot-password" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
                     </div>
 
                     <button
@@ -174,47 +172,36 @@ export default function LoginForm() {
                         disabled={loading}
                         className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold"
                     >
-                        {loading ? "Processing..." : "Sign In"}
+                        {loading ? "Memproses..." : "Masuk"}
                     </button>
 
                     <p className="text-sm text-center text-gray-500 mt-6">
-                        Don’t have an account?{" "}
+                        Belum mempunyai akun?{" "}
                         <Link href="/pages/register" className="text-red-600 font-medium hover:underline">
-                            Create Account
+                            Buat Akun
                         </Link>
                     </p>
 
                     <p className="text-xs text-center text-gray-400 mt-8">
-                        © 2025 smarteye.id x marshall, All Rights Reserved
+                        © 2025 smarteye.id x marshall. All Rights Reserved.
                     </p>
                 </form>
             </div>
 
-            {/* Right */}
-            <div className="hidden md:flex w-1/2 bg-red-700 text-white relative">
-                <div className="flex flex-col items-center justify-center text-center px-8 w-full">
-                    {/* <h2 className="text-2xl font-semibold mb-6">
-                        Ging gang, gooli, gooli, gooli, gooli, Ging gang goo, Ging gang goo
-                    </h2> */}
-                    {/* <video
-                        src="/video/furina.mp4"
-                        autoPlay
-                        loop
-                        muted
-                        playsInline
-                        controls
-                        width="400"
-                        height="300"
-                        className="rounded-md"
-                    /> */}
-                    <Image 
-                    src="/image/jujutsulogo.png"
-                    width={600}
-                    height={600}
-                    alt="logo"
+            {/* RIGHT SECTION */}
+            <div className="hidden md:flex w-1/2 bg-cover bg-center bg-[url('/image/bg-merah.png')] text-white relative items-center justify-center">
+                <div className="flex flex-col items-center text-center px-8">
+                    <h2 className="text-2xl font-semibold mb-6">Game On - Skill Up</h2>
+                    <Image
+                        src="/image/mycoon-laptop.png"
+                        alt="Raccoon Mascot"
+                        width={500}
+                        height={500}
+                        className="max-w-full h-auto"
                     />
                 </div>
             </div>
+
         </div>
     );
 }

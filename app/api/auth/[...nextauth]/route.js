@@ -13,7 +13,19 @@ export const authOptions = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
-                const [rows] = await db.query("SELECT * FROM users WHERE email = ?", [credentials.email]);
+                const [rows] = await db.query(
+                    `
+                    SELECT users.*, 
+                    divisions.name AS division_name,
+                    witels.name AS witel_name
+                    FROM users
+                    LEFT JOIN divisions ON users.division_id = divisions.id
+                    LEFT JOIN witels ON users.witel_id = witels.id
+                    WHERE users.email = ?
+                    `,
+                    [credentials.email]
+                );
+
                 if (rows.length === 0) throw new Error("User not found");
 
                 const user = rows[0];
@@ -26,6 +38,8 @@ export const authOptions = {
                     email: user.email,
                     role: user.role,
                     profile_picture: user.profile_picture || null,
+                    division: user.division_name || null,
+                    witel: user.witel_name || null,
                 };
             },
         }),
@@ -43,8 +57,9 @@ export const authOptions = {
                 token.email = user.email;
                 token.role = user.role;
                 token.profile_picture = user.profile_picture;
+                token.division = user.division;
 
-                // JWT yang bisa dibaca client (karena nanti dimasukkan ke localStorage)
+                // Optional: JWT token for custom needs
                 token.customToken = jwt.sign(
                     {
                         id: user.id,
@@ -64,6 +79,7 @@ export const authOptions = {
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
             session.user.token = token.customToken;
+            session.user.division = token.division;
             return session;
         },
     },

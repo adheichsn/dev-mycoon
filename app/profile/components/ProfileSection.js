@@ -2,38 +2,53 @@
 
 import { useEffect, useState } from 'react';
 import { getSession } from 'next-auth/react';
+import {
+    Avatar,
+    Box,
+    CircularProgress,
+    Divider,
+    Grid,
+    IconButton,
+    Paper,
+    Typography,
+} from '@mui/material';
+import EditIcon from '@mui/icons-material/Edit';
 import EditModal from '../modal/EditModal';
-import { FaPen } from 'react-icons/fa';
-import CircularProgress from '@mui/material/CircularProgress';
 
 export default function ProfileSection() {
     const [open, setOpen] = useState(false);
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    const fetchProfile = async () => {
-        try {
-            const session = await getSession();
-            const token = session?.user?.token;
+const fetchProfile = async () => {
+    try {
+        const session = await getSession();
+        const token = session?.user?.token;
 
-            const res = await fetch('/api/users/profile', {
-                headers: {
-                    Authorization: `Bearer ${token}`,
-                },
-            });
-
-            const data = await res.json();
-            if (res.ok) {
-                setProfile(data);
-            } else {
-                console.error('Gagal ambil profile:', data.error);
-            }
-        } catch (err) {
-            console.error('Gagal fetch profile:', err);
-        } finally {
-            setLoading(false);
+        if (!token) {
+            throw new Error('Token tidak ditemukan');
         }
-    };
+
+        const res = await fetch('/api/users/profile', {
+            headers: {
+                Authorization: `Bearer ${token}`,
+            },
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            console.error('Gagal ambil profile:', data?.error || res.statusText);
+        } else {
+            setProfile(data);
+        }
+    } catch (err) {
+        console.error('Gagal fetch profile:', err);
+    } finally {
+        setLoading(false);
+    }
+};
+
 
     useEffect(() => {
         fetchProfile();
@@ -54,9 +69,8 @@ export default function ProfileSection() {
             });
 
             if (res.ok) {
-                setProfile(updatedData);
+                fetchProfile(); // refresh data
                 setOpen(false);
-                window.location.reload(); // optional: replace with fetchProfile() if reload not preferred
             } else {
                 const err = await res.json();
                 console.error('Gagal update profile:', err.error);
@@ -68,58 +82,90 @@ export default function ProfileSection() {
 
     if (loading) {
         return (
-            <div className="flex justify-center items-center h-[50vh]">
+            <Box display="flex" justifyContent="center" py={10}>
                 <CircularProgress color="error" size={70} />
-            </div>
+            </Box>
         );
     }
 
-    if (!profile || typeof profile !== 'object') {
+    if (!profile) {
         return (
-            <div className="text-center text-red-500 mt-10">
+            <Typography align="center" color="error" mt={4}>
                 Gagal memuat data profil.
-            </div>
+            </Typography>
         );
     }
 
-    // Field yang ingin ditampilkan saja
-    const visibleFields = {
-        name: 'Name',
-        username: 'Username',
-        email: 'Email',
-        location: 'Location',
-        job_position: 'Job Position',
-        trex: 'Trex',
-        division_name: 'Division Name',
-        witel_name: 'Witel Name'
-    };
+    const infoItems = [
+        { label: 'Name', value: profile.name },
+        { label: 'Email', value: profile.email },
+        { label: 'Username', value: profile.username },
+        { label: 'Location', value: profile.location },
+        { label: 'Job Position', value: profile.job_position },
+        { label: 'Division', value: profile.division_name },
+        { label: 'Witel', value: profile.witel_name },
+    ];
 
     return (
-        <div>
-            <div className="flex justify-between items-center mb-4">
-                <h3 className="font-semibold text-lg">Profile</h3>
-                <button onClick={() => setOpen(true)} className="p-2 bg-red-100 text-red-600 rounded">
-                    <FaPen size={14} />
-                </button>
-            </div>
+        <Paper elevation={3} sx={{ p: 4, borderRadius: 2 }}>
+            {/* Title + Edit */}
+            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
+                <Typography variant="h6" fontWeight="bold">Profile</Typography>
+                <IconButton onClick={() => setOpen(true)} color="error">
+                    <EditIcon />
+                </IconButton>
+            </Box>
 
-            <div className="grid grid-cols-2 gap-4 text-sm">
-                {Object.entries(visibleFields).map(([key, label]) => (
-                    <div key={key}>
-                        <div className="text-gray-500">{label}</div>
-                        <div className="font-semibold">{profile[key] || '-'}</div>
-                    </div>
+            <Divider sx={{ mb: 3 }} />
+
+            {/* Avatar + Name + Email */}
+            <Box display="flex" alignItems="center" mb={4}>
+                <Avatar
+                    src={profile.profile_picture || '/Defaultavatar.png'}
+                    alt="Avatar"
+                    sx={{ width: 72, height: 72 }}
+                />
+                <Box ml={2}>
+                    <Typography fontWeight="medium" fontSize={18}>
+                        {profile.name}
+                    </Typography>
+                    <Typography fontSize={14} color="text.secondary">
+                        {profile.email}
+                    </Typography>
+                </Box>
+            </Box>
+
+            {/* Info Table Style */}
+            <Grid container spacing={2} direction="column">
+                {infoItems.map((item, index) => (
+                    <Grid item key={index}>
+                        <Box display="flex" gap={2}>
+                            <Typography
+                                variant="body"
+                                color="text.primary"
+                                fontWeight="bold"
+                                sx={{ minWidth: '200px' }}
+                            >
+                                {item.label}
+                            </Typography>
+                            <Typography fontWeight="medium">
+                                {item.value || '-'}
+                            </Typography>
+                        </Box>
+                    </Grid>
                 ))}
-            </div>
+            </Grid>
 
+
+            {/* Modal Edit */}
             {open && (
                 <EditModal
-                    title="Edit Profile"
+                    open={open}
                     data={profile}
                     onClose={() => setOpen(false)}
                     onSave={handleSave}
                 />
             )}
-        </div>
+        </Paper>
     );
 }
