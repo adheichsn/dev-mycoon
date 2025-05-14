@@ -6,10 +6,10 @@ import {
     Avatar,
     Box,
     CircularProgress,
-    Divider,
     Grid,
     IconButton,
     Paper,
+    TextField,
     Typography,
 } from '@mui/material';
 import EditIcon from '@mui/icons-material/Edit';
@@ -20,35 +20,32 @@ export default function ProfileSection() {
     const [profile, setProfile] = useState(null);
     const [loading, setLoading] = useState(true);
 
-const fetchProfile = async () => {
-    try {
-        const session = await getSession();
-        const token = session?.user?.token;
+    const fetchProfile = async () => {
+        try {
+            const session = await getSession();
+            const token = session?.user?.token;
 
-        if (!token) {
-            throw new Error('Token tidak ditemukan');
+            if (!token) throw new Error('Token tidak ditemukan');
+
+            const res = await fetch('/api/users/profile', {
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                },
+            });
+
+            const data = await res.json();
+
+            if (res.ok) {
+                setProfile(data);
+            } else {
+                console.error('Gagal ambil profile:', data?.error || res.statusText);
+            }
+        } catch (err) {
+            console.error('Gagal fetch profile:', err);
+        } finally {
+            setLoading(false);
         }
-
-        const res = await fetch('/api/users/profile', {
-            headers: {
-                Authorization: `Bearer ${token}`,
-            },
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-            console.error('Gagal ambil profile:', data?.error || res.statusText);
-        } else {
-            setProfile(data);
-        }
-    } catch (err) {
-        console.error('Gagal fetch profile:', err);
-    } finally {
-        setLoading(false);
-    }
-};
-
+    };
 
     useEffect(() => {
         fetchProfile();
@@ -69,7 +66,7 @@ const fetchProfile = async () => {
             });
 
             if (res.ok) {
-                fetchProfile(); // refresh data
+                fetchProfile();
                 setOpen(false);
             } else {
                 const err = await res.json();
@@ -96,66 +93,60 @@ const fetchProfile = async () => {
         );
     }
 
-    const infoItems = [
-        { label: 'Name', value: profile.name },
-        { label: 'Email', value: profile.email },
-        { label: 'Username', value: profile.username },
-        { label: 'Location', value: profile.location },
-        { label: 'Job Position', value: profile.job_position },
-        { label: 'Division', value: profile.division_name },
-        { label: 'Witel', value: profile.witel_name },
-    ];
+    const readonlyFieldStyle = {
+        '& .MuiInputBase-input.Mui-disabled': {
+            WebkitTextFillColor: '#212121',
+        },
+        '& .Mui-disabled': {
+            backgroundColor: '#fff',
+        },
+        '& .MuiOutlinedInput-notchedOutline': {
+            borderColor: '#ccc',
+        },
+    };
 
     return (
-        <Paper elevation={3} sx={{ p: 4, borderRadius: 2 }}>
-            {/* Title + Edit */}
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-                <Typography variant="h6" fontWeight="bold">Profile</Typography>
+        <Paper sx={{ p: 4, borderRadius: 3 }}>
+            {/* Header */}
+            <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+                <Typography variant="h6" fontWeight="bold">Profil Saya</Typography>
                 <IconButton onClick={() => setOpen(true)} color="error">
                     <EditIcon />
                 </IconButton>
             </Box>
 
-            <Divider sx={{ mb: 3 }} />
-
-            {/* Avatar + Name + Email */}
-            <Box display="flex" alignItems="center" mb={4}>
+            {/* Avatar */}
+            <Box display="flex" alignItems="center" gap={2} mb={4}>
                 <Avatar
-                    src={profile.profile_picture || '/Defaultavatar.png'}
-                    alt="Avatar"
+                    key={profile.profile_picture}
+                    src={
+                        profile.profile_picture
+                            ? `${profile.profile_picture}?t=${new Date().getTime()}`
+                            : '/Defaultavatar.png'
+                    }
                     sx={{ width: 72, height: 72 }}
                 />
-                <Box ml={2}>
-                    <Typography fontWeight="medium" fontSize={18}>
-                        {profile.name}
-                    </Typography>
-                    <Typography fontSize={14} color="text.secondary">
-                        {profile.email}
-                    </Typography>
+
+                <Box>
+                    <Typography fontWeight="bold" fontSize={18}>{profile.name}</Typography>
+                    <Typography fontSize={14} color="text.secondary">{profile.email}</Typography>
                 </Box>
             </Box>
 
-            {/* Info Table Style */}
-            <Grid container spacing={2} direction="column">
-                {infoItems.map((item, index) => (
-                    <Grid item key={index}>
-                        <Box display="flex" gap={2}>
-                            <Typography
-                                variant="body"
-                                color="text.primary"
-                                fontWeight="bold"
-                                sx={{ minWidth: '200px' }}
-                            >
-                                {item.label}
-                            </Typography>
-                            <Typography fontWeight="medium">
-                                {item.value || '-'}
-                            </Typography>
-                        </Box>
-                    </Grid>
-                ))}
+            {/* 2 Kolom Field */}
+            <Grid container spacing={2}>
+                <Grid item xs={12} md={6}>
+                    <TextField label="Nama" value={profile.name} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField label="Email" value={profile.email} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField label="Username" value={profile.username || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField label="Location" value={profile.location || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                </Grid>
+                <Grid item xs={12} md={6}>
+                    <TextField label="Divisi Regional" value={profile.division_name || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField label="Wilayah" value={profile.witel_name || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField label="Job Position" value={profile.job_position || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                </Grid>
             </Grid>
-
 
             {/* Modal Edit */}
             {open && (

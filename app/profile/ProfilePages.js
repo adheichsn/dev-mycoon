@@ -16,15 +16,30 @@ import SidebarMenu from './components/SidebarMenu';
 import ProfileSection from './components/ProfileSection';
 import AchievementSection from './components/AchievementSection';
 import Footer from '../components/Footer';
+import SettingSection from './components/SettingSection';
+import { useSearchParams } from 'next/navigation';
 
 export default function ProfilePages() {
     const { data: session, status } = useSession();
     const router = useRouter();
     const [tab, setTab] = useState('profile');
     const [drawerOpen, setDrawerOpen] = useState(false);
+    const searchParams = useSearchParams();
 
     const theme = useTheme();
     const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+    
+    const handleTabChange = (newTab) => {
+    setTab(newTab);
+    router.push(`/profile?page=${newTab}`);
+    };
+
+    useEffect(() => {
+        const pageTab = searchParams.get('page');
+        if (pageTab === 'achievement' || pageTab === 'setting' || pageTab === 'profile') {
+            setTab(pageTab);
+        }
+    }, [searchParams]);
 
     useEffect(() => {
         if (status === 'unauthenticated') {
@@ -45,7 +60,7 @@ export default function ProfilePages() {
     return (
         <Box sx={{ minHeight: '100vh', backgroundColor: '#f5f5f5', display: 'flex' }}>
             {/* Sidebar for desktop */}
-            {!isMobile && <SidebarMenu tab={tab} setTab={setTab} />}
+            {!isMobile && <SidebarMenu tab={tab} setTab={handleTabChange} />}
 
             {/* Drawer for mobile */}
             {isMobile && (
@@ -64,7 +79,7 @@ export default function ProfilePages() {
                         <SidebarMenu
                             tab={tab}
                             setTab={(newTab) => {
-                                setTab(newTab);
+                                handleTabChange(newTab);
                                 setDrawerOpen(false);
                             }}
                         />
@@ -85,6 +100,7 @@ export default function ProfilePages() {
             >
                 {tab === 'profile' && <ProfileSection />}
                 {tab === 'achievement' && <AchievementSection />}
+                {tab === 'setting' && <SettingSection />}
                 <Footer />
             </Box>
         </Box>

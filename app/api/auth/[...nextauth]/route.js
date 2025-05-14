@@ -50,6 +50,7 @@ export const authOptions = {
         maxAge: 3 * 24 * 60 * 60,
     },
     callbacks: {
+        // Di callback jwt()
         async jwt({ token, user }) {
             if (user) {
                 token.id = user.id;
@@ -58,31 +59,49 @@ export const authOptions = {
                 token.role = user.role;
                 token.profile_picture = user.profile_picture;
                 token.division = user.division;
-
-                // Optional: JWT token for custom needs
                 token.customToken = jwt.sign(
-                    {
-                        id: user.id,
-                        email: user.email,
-                        role: user.role,
-                    },
+                    { id: user.id, email: user.email, role: user.role },
                     process.env.NEXTAUTH_SECRET,
-                    { expiresIn: "3d" }
+                    { expiresIn: '3d' }
                 );
+            } else {
+                const [rows] = await db.query(
+                    `SELECT users.*, divisions.name AS division_name
+                    FROM users
+                    LEFT JOIN divisions ON users.division_id = divisions.id
+                    WHERE users.id = ?`,
+                    [token.id]
+                );
+                const freshUser = rows?.[0];
+                if (freshUser) {
+                    token.name = freshUser.name;
+                    token.email = freshUser.email;
+                    token.role = freshUser.role;
+                    token.profile_picture = freshUser.profile_picture;
+                    token.division = freshUser.division_name;
+                    token.customToken = jwt.sign(
+                        { id: token.id, email: freshUser.email, role: freshUser.role },
+                        process.env.NEXTAUTH_SECRET,
+                        { expiresIn: '3d' }
+                    );
+                }
             }
             return token;
         },
+
+        // callback session()
         async session({ session, token }) {
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
-            session.user.token = token.customToken;
+            session.user.token = token.customToken ?? null;
             session.user.division = token.division;
             return session;
-        },
+        }
     },
+    
     pages: {
         signIn: "/pages/login",
         error: "/error",

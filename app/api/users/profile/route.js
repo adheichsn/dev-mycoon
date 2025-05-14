@@ -29,9 +29,11 @@ export async function GET(req) {
 
     try {
         const [rows] = await db.query(`
-            SELECT u.id, u.name, u.email, u.username, u.location, u.job_position, u.trex,
-            u.division_id, d.name AS division_name,
-            u.witel_id, w.name AS witel_name
+            SELECT 
+                u.id, u.name, u.email, u.username, u.location, u.job_position, u.trex,
+                u.profile_picture,
+                u.division_id, d.name AS division_name,
+                u.witel_id, w.name AS witel_name
             FROM users u
             LEFT JOIN divisions d ON u.division_id = d.id
             LEFT JOIN witels w ON u.witel_id = w.id
@@ -55,8 +57,21 @@ export async function POST(req) {
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     try {
-        const body = await req.json();
+        // ⛔ Cek apakah content-type adalah JSON
+        const contentType = req.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+            return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
+        }
 
+        // ✅ Coba parse JSON
+        let body;
+        try {
+            body = await req.json();
+        } catch (jsonError) {
+            return NextResponse.json({ error: "Invalid JSON format" }, { status: 400 });
+        }
+
+        // ⛔ Validasi minimal input
         if (!body.name?.trim() || !body.username?.trim()) {
             return NextResponse.json({ error: "Name and username are required" }, { status: 400 });
         }
@@ -71,13 +86,12 @@ export async function POST(req) {
         for (const field of allowedFields) {
             const value = body[field];
 
-            // Abaikan division_id dan witel_id kalau kosong
             if (
                 value !== undefined &&
                 !(["division_id", "witel_id"].includes(field) && value === "")
             ) {
                 updates.push(`${field} = ?`);
-                values.push(value?.trim?.() ?? value); // trim kalau string
+                values.push(value?.trim?.() ?? value);
             }
         }
 
@@ -85,7 +99,7 @@ export async function POST(req) {
             return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
         }
 
-        values.push(user.id); // WHERE clause
+        values.push(user.id);
 
         const [result] = await db.query(
             `UPDATE users SET ${updates.join(", ")} WHERE id = ?`,

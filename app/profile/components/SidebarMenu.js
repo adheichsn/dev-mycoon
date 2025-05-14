@@ -32,7 +32,7 @@ export default function SidebarMenu({ tab, setTab }) {
                 <Button
                     fullWidth
                     variant={tab === 'achievement' ? 'contained' : 'outlined'}
-                    color="inherit"
+                    color="error"
                     startIcon={<EmojiEventsIcon />}
                     onClick={() => setTab('achievement')}
                 >
@@ -40,10 +40,10 @@ export default function SidebarMenu({ tab, setTab }) {
                 </Button>
                 <Button
                     fullWidth
-                    variant="outlined"
-                    color="inherit"
-                    disabled
+                    variant={tab === 'setting' ? 'contained' : 'outlined'}
+                    color="error"
                     startIcon={<SettingsIcon />}
+                    onClick={() => setTab('setting')}
                 >
                     Pengaturan
                 </Button>

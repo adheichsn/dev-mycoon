@@ -44,20 +44,19 @@ export default function Navbar() {
                 {/* Desktop Menu */}
                 <div className={`${isMenuOpen ? 'block' : 'hidden'} w-full md:flex md:w-auto md:items-center`}>
                     <div className="flex flex-col md:flex-row md:space-x-4 items-center">
-{status !== 'loading' && session ? (
-  <div className="flex items-center gap-3">
-    <div className="text-right hidden md:block">
-      <p className="text-sm font-semibold text-gray-800">{session.user?.name}</p>
-      <p className="text-xs bg-red-100 text-red-600 rounded px-2 py-0.5 inline-block">
-        {session.user?.division}
-      </p>
-    </div>
-    <UserMenu user={session.user} />
-  </div>
-) : (
-  <AuthButtons />
-)}
-
+                        {status !== 'loading' && session ? (
+                            <div className="flex items-center gap-3">
+                                <div className="text-right hidden md:block">
+                                    <p className="text-sm font-semibold text-gray-800">{session.user?.name}</p>
+                                    <p className="text-xs bg-red-100 text-red-600 rounded px-2 py-0.5 inline-block">
+                                        {session.user?.division}
+                                    </p>
+                                </div>
+                                <UserMenu user={session.user} />
+                            </div>
+                        ) : (
+                            <AuthButtons />
+                        )}
 
                     </div>
                 </div>
