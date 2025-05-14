@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
+import { authOptions } from '../../auth/[...nextauth]/route';
 
 export async function PUT(req) {
     const session = await getServerSession(authOptions);
