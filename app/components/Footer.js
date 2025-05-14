@@ -43,7 +43,7 @@ const Footer = () => {
                         </div>
 
                         <p>
-                            <span className="font-bold text-red-600">KYUBI</span> adalah simulasi pembelajaran berbasis game yang dirancang khusus untuk para Account Manager (AM) dan Head of Territory Development (HOTD)
+                            MyCoon adalah simulasi pembelajaran berbasis game yang dirancang khusus untuk para Account Manager (AM) dan Head of Territory Development (HOTD)
                             di Telkom melalui pengalaman belajar yang fun, praktis, dan relevan.
                         </p>
                         <p className="font-bold">
