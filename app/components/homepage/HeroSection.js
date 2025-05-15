@@ -171,24 +171,24 @@ export default function HeroSection() {
                     </p>
 
                     <div className="mt-5">
-                        <div className="relative w-full aspect-[3/2]">
-                            {/* <video
-                                src="/video/furina.mp4"
+                        <div className="relative w-full aspect-[16/9]">
+                            <video
+                                src="/video/GBL.mp4"
                                 autoPlay
                                 loop
                                 muted
                                 playsInline
                                 controls
-                                className="rounded-xl object-cover w-full h-full"
-                            /> */}
-                            <iframe
+                                className="rounded-xl object-containe w-full h-full"
+                            />
+                            {/* <iframe
                                 src="https://www.youtube.com/embed/VQRLujxTm3c"
                                 className="w-full h-full rounded-xl"
                                 title="YouTube video"
                                 frameBorder="0"
                                 allow="autoplay; encrypted-media"
                                 allowFullScreen
-                            ></iframe>
+                            ></iframe> */}
                         </div>
                     </div>
                 </div>
