@@ -15,7 +15,7 @@ async function resolveUserId(slug) {
 }
 
 export async function GET(_, props) {
-    const params = props.params;
+    const params = (await props.params);
     const userId = await resolveUserId(params.slug);
     if (!userId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
