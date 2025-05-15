@@ -4,14 +4,10 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// Fungsi untuk resolve slug (userId atau token)
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
-        const { payload } = await jwtVerify(
-            slug,
-            new TextEncoder().encode(SECRET)
-        );
+        const { payload } = await jwtVerify(slug, new TextEncoder().encode(SECRET));
         return payload?.id ?? null;
     } catch {
         return null;
@@ -27,14 +23,14 @@ export async function GET(_, props) {
 
     try {
         const [players] = await db.execute(`
-        SELECT 
+      SELECT 
         id, game_stage_progress, target_company_selected, ivca_company_result,
         prospecting_and_profiling_score, rapport_score, probing_score,
         solution_score, objection_and_closing_score, scenario_json, created_at
-        FROM players
-        WHERE user_id = ?
-        ORDER BY created_at DESC
-        `, [userId]);
+      FROM players
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+    `, [userId]);
 
         const enrichedPlayers = [];
 
@@ -44,7 +40,7 @@ export async function GET(_, props) {
         FROM player_journals
         WHERE player_id = ?
         ORDER BY created_at ASC
-        `, [player.id]);
+      `, [player.id]);
 
             let scenarioData = null;
             try {
@@ -62,7 +58,7 @@ export async function GET(_, props) {
 
         return NextResponse.json(enrichedPlayers);
     } catch (err) {
-        console.error("GET players error:", err);
+        console.error("GET players error:", err.message);
         return NextResponse.json({ error: "Failed to load player data" }, { status: 500 });
     }
 }
@@ -75,6 +71,7 @@ export async function POST(req, props) {
     }
 
     const reqBody = await req.json();
+    console.log("player data:", JSON.stringify(reqBody, null, 2));
 
     const gameStageProgress = reqBody.gameStageProgress || null;
     const targetCompanySelected = reqBody.targetCompanySelected || null;
@@ -95,13 +92,13 @@ export async function POST(req, props) {
 
     try {
         const [result] = await db.execute(`
-        INSERT INTO players (
+      INSERT INTO players (
         user_id, game_stage_progress, target_company_selected,
         ivca_company_result, prospecting_and_profiling_score,
         rapport_score, probing_score, solution_score,
         objection_and_closing_score, scenario_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `, [
             userId,
             gameStageProgress,
             targetCompanySelected,
@@ -116,23 +113,21 @@ export async function POST(req, props) {
 
         const playerId = result.insertId;
 
-        // Simpan player journals
         for (const journal of journalDatas) {
             if (journal?.gameStage && journal?.content) {
                 await db.execute(`
-                INSERT INTO player_journals (player_id, game_stage, content)
-                VALUES (?, ?, ?)
-                `, [playerId, journal.gameStage, journal.content]);
+          INSERT INTO player_journals (player_id, game_stage, content)
+          VALUES (?, ?, ?)
+        `, [playerId, journal.gameStage, journal.content]);
             }
         }
 
-        // Simpan data skenario ke tabel scenes, dialogues, decisions, decision_options
         if (scenarioData?.sceneScenarioDataRoots?.length) {
             for (const scene of scenarioData.sceneScenarioDataRoots) {
                 const [sceneResult] = await db.execute(`
-                INSERT INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
-                VALUES (?, ?, ?, ?, ?, ?)
-                `, [
+          INSERT IGNORE INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `, [
                     scene.sceneIdentity,
                     scene.stage,
                     scene.sceneProgress,
@@ -141,13 +136,17 @@ export async function POST(req, props) {
                     scene.agentAIHint || null
                 ]);
 
-                const sceneId = sceneResult.insertId;
+                const [sceneIdRow] = await db.execute(`
+          SELECT id FROM scenes WHERE scene_identity = ?
+        `, [scene.sceneIdentity]);
+
+                const sceneId = sceneIdRow[0]?.id;
 
                 for (const dialogue of scene.dialogueData || []) {
                     await db.execute(`
-                    INSERT INTO dialogues (scene_id, speaker_name, narration_text)
-                    VALUES (?, ?, ?)
-                    `, [
+            INSERT INTO dialogues (scene_id, speaker_name, narration_text)
+            VALUES (?, ?, ?)
+          `, [
                         sceneId,
                         dialogue.speakerName,
                         dialogue.narationText
@@ -156,17 +155,17 @@ export async function POST(req, props) {
 
                 if (scene.decisionData) {
                     const [decisionResult] = await db.execute(`
-                    INSERT INTO decisions (scene_id, question)
-                    VALUES (?, ?)
-                    `, [sceneId, scene.decisionData.question]);
+            INSERT INTO decisions (scene_id, question)
+            VALUES (?, ?)
+          `, [sceneId, scene.decisionData.question]);
 
                     const decisionId = decisionResult.insertId;
 
                     for (const option of scene.decisionData.optionDatas || []) {
                         await db.execute(`
-                        INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
-                        VALUES (?, ?, ?, ?)
-                        `, [
+              INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
+              VALUES (?, ?, ?, ?)
+            `, [
                             decisionId,
                             option.optionText,
                             option.score,
@@ -184,7 +183,10 @@ export async function POST(req, props) {
         }, { status: 201 });
 
     } catch (err) {
-        console.error("❌ POST players error:", err);
-        return NextResponse.json({ error: "Failed to create player" }, { status: 500 });
+        console.error("POST players error:", err.message, err.stack);
+        return NextResponse.json({
+            error: "Failed to create player",
+            detail: err.message
+        }, { status: 500 });
     }
 }
