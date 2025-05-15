@@ -26,7 +26,6 @@ export async function GET(_, props) {
     }
 
     try {
-        // Ambil semua player milik user
         const [players] = await db.execute(`
         SELECT 
         id, game_stage_progress, target_company_selected, ivca_company_result,
@@ -47,21 +46,26 @@ export async function GET(_, props) {
         ORDER BY created_at ASC
         `, [player.id]);
 
+            let scenarioData = null;
+            try {
+                scenarioData = player.scenario_json ? JSON.parse(player.scenario_json) : null;
+            } catch (jsonErr) {
+                console.warn("Failed to parse scenario_json for player", player.id, jsonErr);
+            }
+
             enrichedPlayers.push({
                 ...player,
-                scenarioData: player.scenario_json ? JSON.parse(player.scenario_json) : null,
+                scenarioData,
                 journalDatas: journals
             });
         }
 
         return NextResponse.json(enrichedPlayers);
-
     } catch (err) {
         console.error("GET players error:", err);
         return NextResponse.json({ error: "Failed to load player data" }, { status: 500 });
     }
 }
-
 
 export async function POST(req, props) {
     const params = await props.params;
