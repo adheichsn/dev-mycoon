@@ -6,7 +6,7 @@ const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
 // Fungsi untuk resolve slug (userId atau token)
 async function resolveUserId(slug) {
-    if (/^\d+$/.test(slug)) return slug;
+    if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
         const { payload } = await jwtVerify(
             slug,
@@ -26,22 +26,42 @@ export async function GET(_, props) {
     }
 
     try {
-        const [rows] = await db.execute(`
-            SELECT 
-                id, game_stage_progress, target_company_selected, ivca_company_result,
-                prospecting_and_profiling_score, rapport_score, probing_score,
-                solution_score, objection_and_closing_score, created_at
-            FROM players
-            WHERE user_id = ?
-            ORDER BY created_at DESC
+        // Ambil semua player milik user
+        const [players] = await db.execute(`
+        SELECT 
+        id, game_stage_progress, target_company_selected, ivca_company_result,
+        prospecting_and_profiling_score, rapport_score, probing_score,
+        solution_score, objection_and_closing_score, scenario_json, created_at
+        FROM players
+        WHERE user_id = ?
+        ORDER BY created_at DESC
         `, [userId]);
 
-        return NextResponse.json(rows);
+        const enrichedPlayers = [];
+
+        for (const player of players) {
+            const [journals] = await db.execute(`
+        SELECT game_stage, content, created_at
+        FROM player_journals
+        WHERE player_id = ?
+        ORDER BY created_at ASC
+        `, [player.id]);
+
+            enrichedPlayers.push({
+                ...player,
+                scenarioData: player.scenario_json ? JSON.parse(player.scenario_json) : null,
+                journalDatas: journals
+            });
+        }
+
+        return NextResponse.json(enrichedPlayers);
+
     } catch (err) {
         console.error("GET players error:", err);
-        return NextResponse.json({ error: "Failed to load player progress" }, { status: 500 });
+        return NextResponse.json({ error: "Failed to load player data" }, { status: 500 });
     }
 }
+
 
 export async function POST(req, props) {
     const params = await props.params;
@@ -50,43 +70,117 @@ export async function POST(req, props) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const {
-        game_stage_progress,
-        target_company_selected,
-        ivca_company_result,
-        prospecting_and_profiling_score = 0,
-        rapport_score = 0,
-        probing_score = 0,
-        solution_score = 0,
-        objection_and_closing_score = 0
-    } = await req.json();
+    const reqBody = await req.json();
+
+    const gameStageProgress = reqBody.gameStageProgress || null;
+    const targetCompanySelected = reqBody.targetCompanySelected || null;
+    const ivcaCompanyResult = reqBody.ivcaCompanyResult || null;
+    const scenarioData = reqBody.scenarioData || null;
+    const journalDatas = Array.isArray(reqBody.journalDatas) ? reqBody.journalDatas : [];
+
+    const parseScore = (value) => {
+        const number = Number(value);
+        return isNaN(number) ? 0 : number;
+    };
+
+    const prospectingAndProfilingScore = parseScore(reqBody.prospectingAndProfilingScore);
+    const rapportScore = parseScore(reqBody.rapportScore);
+    const probingScore = parseScore(reqBody.probingScore);
+    const solutionScore = parseScore(reqBody.solutionScore);
+    const objectionAndClosingScore = parseScore(reqBody.objectionAndClosingScore);
 
     try {
         const [result] = await db.execute(`
-            INSERT INTO players (
-                user_id, game_stage_progress, target_company_selected,
-                ivca_company_result, prospecting_and_profiling_score,
-                rapport_score, probing_score, solution_score,
-                objection_and_closing_score
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO players (
+        user_id, game_stage_progress, target_company_selected,
+        ivca_company_result, prospecting_and_profiling_score,
+        rapport_score, probing_score, solution_score,
+        objection_and_closing_score, scenario_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             userId,
-            game_stage_progress || null,
-            target_company_selected || null,
-            ivca_company_result || null,
-            prospecting_and_profiling_score,
-            rapport_score,
-            probing_score,
-            solution_score,
-            objection_and_closing_score
+            gameStageProgress,
+            targetCompanySelected,
+            ivcaCompanyResult,
+            prospectingAndProfilingScore,
+            rapportScore,
+            probingScore,
+            solutionScore,
+            objectionAndClosingScore,
+            scenarioData ? JSON.stringify(scenarioData) : null
         ]);
 
+        const playerId = result.insertId;
+
+        // Simpan player journals
+        for (const journal of journalDatas) {
+            if (journal?.gameStage && journal?.content) {
+                await db.execute(`
+                INSERT INTO player_journals (player_id, game_stage, content)
+                VALUES (?, ?, ?)
+                `, [playerId, journal.gameStage, journal.content]);
+            }
+        }
+
+        // Simpan data skenario ke tabel scenes, dialogues, decisions, decision_options
+        if (scenarioData?.sceneScenarioDataRoots?.length) {
+            for (const scene of scenarioData.sceneScenarioDataRoots) {
+                const [sceneResult] = await db.execute(`
+                INSERT INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
+                VALUES (?, ?, ?, ?, ?, ?)
+                `, [
+                    scene.sceneIdentity,
+                    scene.stage,
+                    scene.sceneProgress,
+                    scene.introductionStory,
+                    scene.knowledgeGain || null,
+                    scene.agentAIHint || null
+                ]);
+
+                const sceneId = sceneResult.insertId;
+
+                for (const dialogue of scene.dialogueData || []) {
+                    await db.execute(`
+                    INSERT INTO dialogues (scene_id, speaker_name, narration_text)
+                    VALUES (?, ?, ?)
+                    `, [
+                        sceneId,
+                        dialogue.speakerName,
+                        dialogue.narationText
+                    ]);
+                }
+
+                if (scene.decisionData) {
+                    const [decisionResult] = await db.execute(`
+                    INSERT INTO decisions (scene_id, question)
+                    VALUES (?, ?)
+                    `, [sceneId, scene.decisionData.question]);
+
+                    const decisionId = decisionResult.insertId;
+
+                    for (const option of scene.decisionData.optionDatas || []) {
+                        await db.execute(`
+                        INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
+                        VALUES (?, ?, ?, ?)
+                        `, [
+                            decisionId,
+                            option.optionText,
+                            option.score,
+                            option.nextSceneIdentity
+                        ]);
+                    }
+                }
+            }
+        }
+
         return NextResponse.json({
-            message: "Player created",
-            playerId: result.insertId
+            message: "Player created successfully with scenario data",
+            playerId,
+            journalCount: journalDatas.length
         }, { status: 201 });
+
     } catch (err) {
-        console.error("POST players error:", err);
+        console.error("❌ POST players error:", err);
         return NextResponse.json({ error: "Failed to create player" }, { status: 500 });
     }
 }
