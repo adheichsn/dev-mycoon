@@ -1,12 +1,31 @@
 import { useState } from 'react';
 import { signOut } from 'next-auth/react';
-import { Menu, MenuItem, IconButton, Avatar, Typography, Divider, Grow } from '@mui/material';
+import {
+    Menu, MenuItem, IconButton, Avatar, Typography, Divider,
+    Grow, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Button
+} from '@mui/material';
 
 export default function UserMenu({ user }) {
     const [anchorEl, setAnchorEl] = useState(null);
+    const [logoutDialogOpen, setLogoutDialogOpen] = useState(false);
     const open = Boolean(anchorEl);
+
     const handleClick = (event) => setAnchorEl(event.currentTarget);
     const handleClose = () => setAnchorEl(null);
+
+    const handleLogoutConfirm = () => {
+        // Bersihkan local/session storage & cookie
+        localStorage.clear();
+        sessionStorage.clear();
+        document.cookie.split(";").forEach((c) => {
+            document.cookie = c
+                .replace(/^ +/, "")
+                .replace(/=.*/, "=;expires=" + new Date().toUTCString() + ";path=/");
+        });
+
+        // Logout dan redirect
+        signOut({ callbackUrl: '/pages/login' });
+    };
 
     return (
         <>
@@ -21,6 +40,7 @@ export default function UserMenu({ user }) {
                     sx={{ width: 35, height: 35 }}
                 />
             </IconButton>
+
             <Menu
                 anchorEl={anchorEl}
                 open={open}
@@ -34,12 +54,53 @@ export default function UserMenu({ user }) {
                 <Typography variant="body2" color="text.secondary" sx={{ px: 2 }}>{user?.email}</Typography>
                 <Typography variant="caption" color="error" sx={{ px: 2, pb: 1 }}>{user?.division}</Typography>
                 <Divider />
+
                 <MenuItem onClick={() => (window.location.href = '/profile?page=profile')}>Akun Saya</MenuItem>
                 <MenuItem onClick={() => (window.location.href = '/profile?page=achievement')}>Pencapaian</MenuItem>
                 <MenuItem onClick={() => (window.location.href = '/profile?page=setting')}>Pengaturan</MenuItem>
+
+                {/* Dashboard only for admin */}
+                {user?.role === 'admin' && [
+                    <Divider key="divider-dashboard" />,
+                    <MenuItem
+                        key="dashboard"
+                        onClick={() => (window.location.href = '/dashboard')}
+                    >
+                        Dashboard
+                    </MenuItem>
+                ]}
+
                 <Divider />
-                <MenuItem onClick={() => signOut()}>Keluar</MenuItem>
+                <MenuItem
+                    onClick={() => {
+                        setLogoutDialogOpen(true);
+                        handleClose();
+                    }}
+                >
+                    Keluar
+                </MenuItem>
             </Menu>
+
+            {/* Logout Confirmation Dialog */}
+            <Dialog
+                open={logoutDialogOpen}
+                onClose={() => setLogoutDialogOpen(false)}
+            >
+                <DialogTitle>Konfirmasi Logout</DialogTitle>
+                <DialogContent>
+                    <DialogContentText>
+                        Apakah Anda yakin ingin keluar dari akun?
+                    </DialogContentText>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setLogoutDialogOpen(false)} color="primary">
+                        Batal
+                    </Button>
+                    <Button onClick={handleLogoutConfirm} color="error" variant="contained">
+                        Ya, Logout
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </>
     );
 }

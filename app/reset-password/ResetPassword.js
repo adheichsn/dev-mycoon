@@ -1,4 +1,3 @@
-// app/reset-password/ResetPasswordForm.js
 "use client";
 
 import { useState } from "react";
@@ -73,6 +72,18 @@ export default function ResetPasswordForm() {
         }
     };
 
+    function getPasswordStrength(password) {
+        let strength = 0;
+        if (password.length >= 8) strength++;
+        if (/[A-Z]/.test(password)) strength++;
+        if (/[0-9]/.test(password)) strength++;
+        if (/[^A-Za-z0-9]/.test(password)) strength++;
+
+        if (strength <= 1) return { label: "Weak", color: "text-red-500" };
+        if (strength === 2 || strength === 3) return { label: "Medium", color: "text-yellow-500" };
+        return { label: "Strong", color: "text-green-600" };
+    }
+
     return (
         <div className="min-h-screen flex items-center justify-center px-4">
             <Snackbar
@@ -88,12 +99,16 @@ export default function ResetPasswordForm() {
 
             <form onSubmit={handleSubmit} className="bg-white p-8 rounded shadow-md w-full max-w-md">
                 <h2 className="text-2xl font-bold text-center text-gray-800">Reset Password</h2>
-                <p className="text-center text-gray-800 mb-6">Create Your New Password</p>
+                <p className="text-sm text-gray-600 text-center mb-6">
+                    Silakan buat kata sandi baru Anda. Kata sandi harus minimal 8 karakter dan cocok dengan konfirmasi di bawah.
+                </p>
 
+                {/* New Password */}
                 <TextField
                     label="New Password"
                     variant="outlined"
                     type={passwordVisible ? "text" : "password"}
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     fullWidth
@@ -102,18 +117,25 @@ export default function ResetPasswordForm() {
                     InputProps={{
                         endAdornment: (
                             <InputAdornment position="end">
-                                <IconButton onClick={() => setPasswordVisible(!passwordVisible)}>
+                                <IconButton onClick={() => setPasswordVisible(!passwordVisible)} edge="end">
                                     {passwordVisible ? <VisibilityOff /> : <Visibility />}
                                 </IconButton>
                             </InputAdornment>
                         ),
                     }}
                 />
+                {password && (
+                    <p className={`text-sm mt-1 ${getPasswordStrength(password).color}`}>
+                        Password Strength: <strong>{getPasswordStrength(password).label}</strong>
+                    </p>
+                )}
 
+                {/* Confirm Password */}
                 <TextField
                     label="Confirm Password"
                     variant="outlined"
                     type={confirmPasswordVisible ? "text" : "password"}
+                    autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     fullWidth
@@ -122,7 +144,7 @@ export default function ResetPasswordForm() {
                     InputProps={{
                         endAdornment: (
                             <InputAdornment position="end">
-                                <IconButton onClick={() => setConfirmPasswordVisible(!confirmPasswordVisible)}>
+                                <IconButton onClick={() => setConfirmPasswordVisible(!confirmPasswordVisible)} edge="end">
                                     {confirmPasswordVisible ? <VisibilityOff /> : <Visibility />}
                                 </IconButton>
                             </InputAdornment>

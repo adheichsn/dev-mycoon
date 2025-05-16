@@ -48,6 +48,10 @@ export default function ForgotPassword() {
             >
                 <h2 className="text-2xl font-bold text-center text-gray-800 mb-6">Forgot Password</h2>
 
+                <p className="text-sm text-gray-600 text-center mb-6">
+                    Masukkan alamat email yang terdaftar. Kami akan mengirimkan tautan untuk mengatur ulang kata sandi Anda.
+                </p>
+
                 <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
                 <input
                     type="email"
