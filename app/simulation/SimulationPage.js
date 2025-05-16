@@ -10,10 +10,14 @@ export default async function SimulationPages() {
     }
 
     return (
-        <div className="text-center py-20 text-2xl">
-            Welcome, {session.user.name}! <br />
-            This is the Simulation Page.
-        </div>
+    <div className="w-screen h-screen overflow-hidden m-0 p-0">
+      <iframe
+        src="/GBL-Corpu/index.html"
+        className="w-full h-full border-none"
+        allow="fullscreen"
+        title="Unity WebGL Fullscreen"
+      />
+    </div>
     );
 }
 
