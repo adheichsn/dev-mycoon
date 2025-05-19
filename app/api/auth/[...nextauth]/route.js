@@ -13,18 +13,15 @@ export const authOptions = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials) {
-                const [rows] = await db.query(
-                    `
+                const [rows] = await db.query(`
                     SELECT users.*, 
-                    divisions.name AS division_name,
-                    witels.name AS witel_name
+                        divisions.name AS division_name,
+                        witels.name AS witel_name
                     FROM users
                     LEFT JOIN divisions ON users.division_id = divisions.id
                     LEFT JOIN witels ON users.witel_id = witels.id
                     WHERE users.email = ?
-                    `,
-                    [credentials.email]
-                );
+                `, [credentials.email]);
 
                 if (rows.length === 0) throw new Error("User not found");
 
@@ -44,13 +41,14 @@ export const authOptions = {
             },
         }),
     ],
+
     secret: process.env.NEXTAUTH_SECRET,
     session: {
         strategy: "jwt",
-        maxAge: 3 * 24 * 60 * 60,
+        maxAge: 3 * 24 * 60 * 60, // 3 hari
     },
+
     callbacks: {
-        // Di callback jwt()
         async jwt({ token, user }) {
             if (user) {
                 token.id = user.id;
@@ -59,28 +57,11 @@ export const authOptions = {
                 token.role = user.role;
                 token.profile_picture = user.profile_picture;
                 token.division = user.division;
-                token.customToken = jwt.sign(
-                    { id: user.id, email: user.email, role: user.role },
-                    process.env.NEXTAUTH_SECRET,
-                    { expiresIn: '3d' }
-                );
-            } else {
-                const [rows] = await db.query(
-                    `SELECT users.*, divisions.name AS division_name
-                    FROM users
-                    LEFT JOIN divisions ON users.division_id = divisions.id
-                    WHERE users.id = ?`,
-                    [token.id]
-                );
-                const freshUser = rows?.[0];
-                if (freshUser) {
-                    token.name = freshUser.name;
-                    token.email = freshUser.email;
-                    token.role = freshUser.role;
-                    token.profile_picture = freshUser.profile_picture;
-                    token.division = freshUser.division_name;
+
+                // Hanya generate customToken sekali
+                if (!token.customToken) {
                     token.customToken = jwt.sign(
-                        { id: token.id, email: freshUser.email, role: freshUser.role },
+                        { id: user.id, email: user.email, role: user.role },
                         process.env.NEXTAUTH_SECRET,
                         { expiresIn: '3d' }
                     );
@@ -89,7 +70,6 @@ export const authOptions = {
             return token;
         },
 
-        // callback session()
         async session({ session, token }) {
             session.user.id = token.id;
             session.user.name = token.name;
@@ -99,9 +79,9 @@ export const authOptions = {
             session.user.token = token.customToken ?? null;
             session.user.division = token.division;
             return session;
-        }
+        },
     },
-    
+
     pages: {
         signIn: "/pages/login",
         error: "/error",
