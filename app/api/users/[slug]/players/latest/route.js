@@ -4,7 +4,7 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// elper untuk slug -> userId
+// Helper: konversi slug jadi user ID (angka atau JWT)
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
@@ -15,6 +15,24 @@ async function resolveUserId(slug) {
     }
 }
 
+// Helper: klasifikasi medal berdasarkan skor
+function classify(score) {
+    if (score >= 16) return "gold";
+    if (score >= 12) return "silver";
+    if (score >= 8) return "bronze";
+    return null;
+}
+
+// Helper: tentukan badge berdasarkan distribusi medal
+function getFinalBadge({ gold, silver, bronze }) {
+    if (gold === 5) return "Consultative Master";
+    if (gold >= 3) return "Strategic Challenger";
+    if (gold > 0 || silver >= 3) return "Engaged Collaborator";
+    if (bronze >= 3 || (gold + silver + bronze === 0)) return "Learning Advocate";
+    return "Learning Advocate";
+}
+
+// Route GET: ambil player terbaru + evaluasi badge dari scenario_json
 export async function GET(_, { params }) {
     const userId = await resolveUserId(params.slug);
     if (!userId) {
@@ -81,6 +99,28 @@ export async function GET(_, { params }) {
             console.warn("Failed to parse scenario_json:", err.message);
         }
 
+        // STEP 4: Evaluasi badge berdasarkan skor tiap scene
+        let badgeResult = null;
+        if (scenarioData?.sceneScenarioDataRoots?.length) {
+            let gold = 0, silver = 0, bronze = 0;
+
+            for (const scene of scenarioData.sceneScenarioDataRoots) {
+                const score = scene?.decisionData?.selectedOptionScore ?? null;
+                if (score == null) continue;
+
+                const type = classify(score);
+                if (type === "gold") gold++;
+                else if (type === "silver") silver++;
+                else if (type === "bronze") bronze++;
+            }
+
+            badgeResult = {
+                evaluatedBadge: getFinalBadge({ gold, silver, bronze }),
+                medalStats: { gold, silver, bronze }
+            };
+        }
+
+        // STEP 5: Kirim response lengkap
         return NextResponse.json({
             user: {
                 name: row.user_name,
@@ -99,7 +139,8 @@ export async function GET(_, { params }) {
                 objectionAndClosingScore: row.objection_and_closing_score,
                 createdAt: row.created_at,
                 scenarioData,
-                journalDatas: journals
+                journalDatas: journals,
+                badgeEvaluation: badgeResult
             }
         });
 

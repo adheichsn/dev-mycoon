@@ -2,58 +2,50 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import BadgeModal from '../modal/BadgeModal';
 import {
-    Box,
-    Typography,
-    CircularProgress,
-    Card,
-    CardContent,
-    CardMedia,
-    Grid,
-    Paper,
+    Box, Typography, CircularProgress, Card, CardContent, CardMedia, Paper
 } from '@mui/material';
+import BadgeModal from '../modal/BadgeModal';
 
 export default function AchievementSection() {
-    const [badges, setBadges] = useState([]);
-    const [selectedBadge, setSelectedBadge] = useState(null);
-    const [loading, setLoading] = useState(true);
     const { data: session } = useSession();
     const userId = session?.user?.id;
 
+    const [badges, setBadges] = useState([]);
+    const [loading, setLoading] = useState(true);
+    const [selectedBadge, setSelectedBadge] = useState(null);
+
     useEffect(() => {
+        if (!userId) return;
+
         const fetchBadges = async () => {
-            if (!userId) return;
             try {
                 const res = await fetch(`/api/users/${userId}/badges/status`);
                 if (!res.ok) throw new Error(await res.text());
-                const data = await res.json();
-                setBadges(data);
+                const badgeData = await res.json();
+
+                setBadges(badgeData);
+
+                const newOnes = badgeData.filter((b) => b.owned);
+                localStorage.setItem(`badgeHistory-${userId}`, JSON.stringify(newOnes));
             } catch (err) {
                 console.error('Badge fetch error:', err);
             } finally {
                 setLoading(false);
             }
         };
+
         fetchBadges();
     }, [userId]);
-
-    if (loading) {
-        return (
-            <Box display="flex" justifyContent="center" py={10}>
-                <CircularProgress color="error" />
-            </Box>
-        );
-    }
 
     const ownedBadges = badges.filter((b) => b.owned);
     const lockedBadges = badges.filter((b) => !b.owned);
 
-    const renderBadgeList = (badgeList, isOwned = true) => (
+    const renderBadgeList = (badgeList, isOwned) => (
         <Box display="flex" flexDirection="column" gap={2}>
-            {badgeList.map((badge, idx) => (
+            {badgeList.map((badge) => (
                 <Card
-                    key={idx}
+                    key={badge.id}
                     onClick={() => isOwned && setSelectedBadge(badge)}
                     sx={{
                         display: 'flex',
@@ -85,17 +77,23 @@ export default function AchievementSection() {
         </Box>
     );
 
+    if (loading) {
+        return (
+            <Box display="flex" justifyContent="center" py={10}>
+                <CircularProgress color="error" />
+            </Box>
+        );
+    }
+
     return (
         <Box px={{ xs: 2, md: 4 }} py={4}>
             <Paper elevation={2} sx={{ p: 3 }}>
-                <Typography variant="h6" fontWeight="bold" mb={2}>
-                    Pencapaian
-                </Typography>
+                <Typography variant="h6" fontWeight="bold" mb={2}>Pencapaian</Typography>
 
                 {ownedBadges.length > 0 && (
                     <>
                         <Typography variant="subtitle1" fontWeight="medium" mb={2}>
-                            Selamat! Badge ini sudah unlocked
+                            Selamat! Badge ini sudah kamu miliki
                         </Typography>
                         {renderBadgeList(ownedBadges, true)}
                     </>
@@ -111,7 +109,6 @@ export default function AchievementSection() {
                 )}
             </Paper>
 
-            {/* Modal Detail */}
             {selectedBadge && (
                 <BadgeModal badge={selectedBadge} onClose={() => setSelectedBadge(null)} />
             )}

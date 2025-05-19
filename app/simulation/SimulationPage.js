@@ -10,10 +10,10 @@ export default async function SimulationPages() {
     }
 
     return (
-        <div className="w-screen h-screen overflow-hidden m-0 p-0">
+        <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
             <iframe
                 src="/GBL-Corpu/index.html"
-                className="w-full h-full border-none"
+                className="absolute top-0 left-0 w-full h-full border-none"
                 allow="fullscreen"
                 title="Unity WebGL Fullscreen"
             />
