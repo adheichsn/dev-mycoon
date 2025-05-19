@@ -4,6 +4,7 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
+// elper untuk slug -> userId
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
@@ -21,7 +22,23 @@ export async function GET(_, { params }) {
     }
 
     try {
-        const [players] = await db.execute(`
+        // STEP 1: Ambil ID player terbaru
+        const [latestPlayer] = await db.execute(`
+            SELECT id
+            FROM players
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        `, [userId]);
+
+        if (!latestPlayer.length) {
+            return NextResponse.json({ message: "No player data found" }, { status: 404 });
+        }
+
+        const playerId = latestPlayer[0].id;
+
+        // STEP 2: Ambil detail player + user + relasi
+        const [rows] = await db.execute(`
             SELECT 
                 p.id AS player_id,
                 p.game_stage_progress,
@@ -41,23 +58,20 @@ export async function GET(_, { params }) {
             JOIN users u ON p.user_id = u.id
             LEFT JOIN divisions d ON u.division_id = d.id
             LEFT JOIN witels w ON u.witel_id = w.id
-            WHERE p.user_id = ?
-            ORDER BY p.created_at DESC
-            LIMIT 1
-        `, [userId]);
+            WHERE p.id = ?
+        `, [playerId]);
 
-        if (!players || players.length === 0) {
-            return NextResponse.json({ message: "No player data found" }, { status: 404 });
-        }
+        const row = rows[0];
 
-        const row = players[0];
+        // STEP 3: Ambil journals
         const [journals] = await db.execute(`
             SELECT game_stage, content, created_at
             FROM player_journals
             WHERE player_id = ?
             ORDER BY created_at ASC
-        `, [row.player_id]);
+        `, [playerId]);
 
+        // Parse scenario_json
         let scenarioData = null;
         try {
             scenarioData = typeof row.scenario_json === "string"
@@ -88,7 +102,9 @@ export async function GET(_, { params }) {
                 journalDatas: journals
             }
         });
+
     } catch (err) {
+        console.error("GET latest player error:", err.message);
         return NextResponse.json({
             error: "Failed to load latest player data",
             detail: err.message
