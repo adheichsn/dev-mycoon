@@ -40,7 +40,7 @@ export async function GET(_, { params }) {
     }
 
     try {
-        // Step 1: get latest player ID
+        // Step 1: Get latest player ID
         const [latestPlayer] = await db.execute(`
             SELECT id
             FROM players
@@ -55,7 +55,7 @@ export async function GET(_, { params }) {
 
         const playerId = latestPlayer[0].id;
 
-        // Step 2: fetch player + user info
+        // Step 2: Get player + user info
         const [rows] = await db.execute(`
             SELECT 
                 p.id AS player_id,
@@ -81,7 +81,7 @@ export async function GET(_, { params }) {
 
         const row = rows[0];
 
-        // Step 3: fetch journals
+        // Step 3: Get journals
         const [journals] = await db.execute(`
             SELECT game_stage, content, created_at
             FROM player_journals
@@ -89,7 +89,15 @@ export async function GET(_, { params }) {
             ORDER BY created_at ASC
         `, [playerId]);
 
-        // Step 4: calculate badge from 5 scores
+        // Step 4: Parse scenario_json (for info only)
+        let scenarioData = null;
+        try {
+            scenarioData = typeof row.scenario_json === "string"
+                ? JSON.parse(row.scenario_json)
+                : row.scenario_json;
+        } catch {}
+
+        // Step 5: Calculate badge from 5 main scores
         const mainScores = [
             row.prospecting_and_profiling_score,
             row.rapport_score,
@@ -111,17 +119,7 @@ export async function GET(_, { params }) {
             medalStats: { gold, silver, bronze }
         };
 
-        // Optional: Parse scenario_json if still needed
-        let scenarioData = null;
-        try {
-            scenarioData = typeof row.scenario_json === "string"
-                ? JSON.parse(row.scenario_json)
-                : row.scenario_json;
-        } catch (err) {
-            console.warn("Failed to parse scenario_json:", err.message);
-        }
-
-        // Step 5: return full response
+        // Step 6: Return response
         return NextResponse.json({
             user: {
                 name: row.user_name,
@@ -146,7 +144,6 @@ export async function GET(_, { params }) {
         });
 
     } catch (err) {
-        console.error("GET latest player error:", err.message);
         return NextResponse.json({
             error: "Failed to load latest player data",
             detail: err.message
