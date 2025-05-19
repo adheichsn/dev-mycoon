@@ -4,7 +4,7 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// Helper: konversi slug jadi user ID (angka atau JWT)
+// Convert slug to user ID
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
@@ -15,7 +15,7 @@ async function resolveUserId(slug) {
     }
 }
 
-// Helper: klasifikasi medal berdasarkan skor
+// Medal classification
 function classify(score) {
     if (score >= 16) return "gold";
     if (score >= 12) return "silver";
@@ -23,7 +23,7 @@ function classify(score) {
     return null;
 }
 
-// Helper: tentukan badge berdasarkan distribusi medal
+// Final badge logic
 function getFinalBadge({ gold, silver, bronze }) {
     if (gold === 5) return "Consultative Master";
     if (gold >= 3) return "Strategic Challenger";
@@ -32,7 +32,7 @@ function getFinalBadge({ gold, silver, bronze }) {
     return "Learning Advocate";
 }
 
-// Route GET: ambil player terbaru + evaluasi badge dari scenario_json
+// GET latest player and evaluate badge from scores
 export async function GET(_, { params }) {
     const userId = await resolveUserId(params.slug);
     if (!userId) {
@@ -40,7 +40,7 @@ export async function GET(_, { params }) {
     }
 
     try {
-        // STEP 1: Ambil ID player terbaru
+        // Step 1: get latest player ID
         const [latestPlayer] = await db.execute(`
             SELECT id
             FROM players
@@ -55,7 +55,7 @@ export async function GET(_, { params }) {
 
         const playerId = latestPlayer[0].id;
 
-        // STEP 2: Ambil detail player + user + relasi
+        // Step 2: fetch player + user info
         const [rows] = await db.execute(`
             SELECT 
                 p.id AS player_id,
@@ -81,7 +81,7 @@ export async function GET(_, { params }) {
 
         const row = rows[0];
 
-        // STEP 3: Ambil journals
+        // Step 3: fetch journals
         const [journals] = await db.execute(`
             SELECT game_stage, content, created_at
             FROM player_journals
@@ -89,7 +89,29 @@ export async function GET(_, { params }) {
             ORDER BY created_at ASC
         `, [playerId]);
 
-        // Parse scenario_json
+        // Step 4: calculate badge from 5 scores
+        const mainScores = [
+            row.prospecting_and_profiling_score,
+            row.rapport_score,
+            row.probing_score,
+            row.solution_score,
+            row.objection_and_closing_score
+        ];
+
+        let gold = 0, silver = 0, bronze = 0;
+        for (const score of mainScores) {
+            const type = classify(score);
+            if (type === "gold") gold++;
+            else if (type === "silver") silver++;
+            else if (type === "bronze") bronze++;
+        }
+
+        const badgeResult = {
+            evaluatedBadge: getFinalBadge({ gold, silver, bronze }),
+            medalStats: { gold, silver, bronze }
+        };
+
+        // Optional: Parse scenario_json if still needed
         let scenarioData = null;
         try {
             scenarioData = typeof row.scenario_json === "string"
@@ -99,28 +121,7 @@ export async function GET(_, { params }) {
             console.warn("Failed to parse scenario_json:", err.message);
         }
 
-        // STEP 4: Evaluasi badge berdasarkan skor tiap scene
-        let badgeResult = null;
-        if (scenarioData?.sceneScenarioDataRoots?.length) {
-            let gold = 0, silver = 0, bronze = 0;
-
-            for (const scene of scenarioData.sceneScenarioDataRoots) {
-                const score = scene?.decisionData?.selectedOptionScore ?? null;
-                if (score == null) continue;
-
-                const type = classify(score);
-                if (type === "gold") gold++;
-                else if (type === "silver") silver++;
-                else if (type === "bronze") bronze++;
-            }
-
-            badgeResult = {
-                evaluatedBadge: getFinalBadge({ gold, silver, bronze }),
-                medalStats: { gold, silver, bronze }
-            };
-        }
-
-        // STEP 5: Kirim response lengkap
+        // Step 5: return full response
         return NextResponse.json({
             user: {
                 name: row.user_name,
