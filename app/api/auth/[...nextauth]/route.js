@@ -58,12 +58,17 @@ export const authOptions = {
                 token.profile_picture = user.profile_picture;
                 token.division = user.division;
 
-                // Hanya generate customToken sekali
+                // ✅ Hanya generate customToken sekali
                 if (!token.customToken) {
                     token.customToken = jwt.sign(
-                        { id: user.id, email: user.email, role: user.role },
+                        {
+                            id: user.id,
+                            email: user.email,
+                            role: user.role,
+                            sub: user.id.toString()
+                        },
                         process.env.NEXTAUTH_SECRET,
-                        { expiresIn: '3d' }
+                        { expiresIn: "3d" }
                     );
                 }
             }
@@ -76,8 +81,8 @@ export const authOptions = {
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture;
-            session.user.token = token.customToken ?? null;
             session.user.division = token.division;
+            session.user.token = token.customToken ?? null;
             return session;
         },
     },
