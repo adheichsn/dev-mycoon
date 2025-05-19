@@ -4,47 +4,24 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// ✅ Fungsi bantu untuk ekstrak userId dari slug (angka atau token JWT)
 async function resolveUserId(slug) {
-    if (/^\d+$/.test(slug)) {
-        console.log("Slug is numeric:", slug);
-        return parseInt(slug, 10);
-    }
-
+    if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
-        const { payload } = await jwtVerify(
-            slug,
-            new TextEncoder().encode(SECRET)
-        );
-        console.log("JWT payload resolved:", payload);
+        const { payload } = await jwtVerify(slug, new TextEncoder().encode(SECRET));
         return payload?.id ?? null;
-    } catch (err) {
-        console.warn("JWT verification failed:", err.message || err);
+    } catch {
         return null;
     }
 }
 
-// ✅ Handler GET
-export async function GET(_request, { params }) {
-    const slug = params.slug;
-    console.log("👉 Incoming slug:", slug);
-
-    const userId = await resolveUserId(slug);
+export async function GET(_, { params }) {
+    const userId = await resolveUserId(params.slug);
     if (!userId) {
-        console.warn("Unauthorized: Cannot resolve userId from slug:", slug);
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // ✅ Cek apakah user benar-benar ada
-    const [userRows] = await db.execute(`SELECT * FROM users WHERE id = ?`, [userId]);
-    if (!userRows || userRows.length === 0) {
-        console.warn("User ID does not exist:", userId);
-        return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
-
     try {
-        // ✅ Ambil player terbaru
-        const [rows] = await db.execute(`
+        const [players] = await db.execute(`
             SELECT 
                 p.id AS player_id,
                 p.game_stage_progress,
@@ -57,7 +34,6 @@ export async function GET(_request, { params }) {
                 p.objection_and_closing_score,
                 p.scenario_json,
                 p.created_at,
-
                 u.name AS user_name,
                 d.name AS division,
                 w.name AS witel
@@ -70,14 +46,11 @@ export async function GET(_request, { params }) {
             LIMIT 1
         `, [userId]);
 
-        if (!rows || rows.length === 0) {
-            console.warn("❗ No player found for user_id:", userId);
+        if (!players || players.length === 0) {
             return NextResponse.json({ message: "No player data found" }, { status: 404 });
         }
 
-        const row = rows[0];
-
-        // ✅ Ambil journals
+        const row = players[0];
         const [journals] = await db.execute(`
             SELECT game_stage, content, created_at
             FROM player_journals
@@ -85,12 +58,13 @@ export async function GET(_request, { params }) {
             ORDER BY created_at ASC
         `, [row.player_id]);
 
-        // ✅ Parse scenario_json
         let scenarioData = null;
         try {
-            scenarioData = row.scenario_json ? JSON.parse(row.scenario_json) : null;
+            scenarioData = typeof row.scenario_json === "string"
+                ? JSON.parse(row.scenario_json)
+                : row.scenario_json;
         } catch (err) {
-            console.warn("Failed to parse scenario_json:", err.message || err);
+            console.warn("Failed to parse scenario_json:", err.message);
         }
 
         return NextResponse.json({
@@ -111,11 +85,13 @@ export async function GET(_request, { params }) {
                 objectionAndClosingScore: row.objection_and_closing_score,
                 createdAt: row.created_at,
                 scenarioData,
-                journalDatas: journals,
-            },
+                journalDatas: journals
+            }
         });
     } catch (err) {
-        console.error("GET latest player error:", err.message || err);
-        return NextResponse.json({ error: "Failed to load latest player data" }, { status: 500 });
+        return NextResponse.json({
+            error: "Failed to load latest player data",
+            detail: err.message
+        }, { status: 500 });
     }
 }
