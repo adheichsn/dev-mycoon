@@ -24,11 +24,11 @@ function classify(score) {
 }
 
 // Final badge logic
-function getFinalBadge({ gold, silver, bronze }) {
+function getFinalBadge({ gold, silver }) {
     if (gold === 5) return "Consultative Master";
-    if (gold >= 3) return "Strategic Challenger";
-    if (gold > 0 || silver >= 3) return "Engaged Collaborator";
-    if (bronze >= 3 || (gold + silver + bronze === 0)) return "Learning Advocate";
+    if (gold >= 3 && gold <= 4) return "Strategic Challenger";
+    if ((gold >= 1 && gold <= 2) || silver >= 3) return "Engaged Collaborator";
+    if (gold < 1 && silver < 3) return "Learning Advocate";
     return "Learning Advocate";
 }
 
