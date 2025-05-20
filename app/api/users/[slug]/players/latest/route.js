@@ -50,7 +50,46 @@ export async function GET(_, { params }) {
         `, [userId]);
 
         if (!latestPlayer.length) {
-            return NextResponse.json({ message: "No player data found" }, { status: 404 });
+            // Jika tidak ada data player, kembalikan template data default
+            const [userRow] = await db.execute(`
+        SELECT u.name AS user_name, d.name AS division, w.name AS witel
+        FROM users u
+        LEFT JOIN divisions d ON u.division_id = d.id
+        LEFT JOIN witels w ON u.witel_id = w.id
+        WHERE u.id = ?
+    `, [userId]);
+
+            const user = userRow[0];
+
+            return NextResponse.json({
+                user: {
+                    name: user?.user_name ?? null,
+                    division: user?.division ?? null,
+                    witel: user?.witel ?? null,
+                },
+                player: {
+                    id: null,
+                    gameStageProgress: "None",
+                    targetCompanySelected: null,
+                    ivcaCompanyResult: null,
+                    prospectingAndProfilingScore: 0,
+                    rapportScore: 0,
+                    probingScore: 0,
+                    solutionScore: 0,
+                    objectionAndClosingScore: 0,
+                    createdAt: null,
+                    scenarioData: null,
+                    journalDatas: [],
+                    badgeEvaluation: {
+                        evaluatedBadge: "",
+                        medalStats: {
+                            gold: 0,
+                            silver: 0,
+                            bronze: 0
+                        }
+                    }
+                }
+            });
         }
 
         const playerId = latestPlayer[0].id;
@@ -95,7 +134,7 @@ export async function GET(_, { params }) {
             scenarioData = typeof row.scenario_json === "string"
                 ? JSON.parse(row.scenario_json)
                 : row.scenario_json;
-        } catch {}
+        } catch { }
 
         // Step 5: Calculate badge from 5 main scores
         const mainScores = [
