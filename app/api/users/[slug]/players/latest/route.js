@@ -68,7 +68,7 @@ export async function GET(_, { params }) {
                     witel: user?.witel ?? null,
                 },
                 player: {
-                    id: null,
+                    id: 0,
                     gameStageProgress: "None",
                     targetCompanySelected: null,
                     ivcaCompanyResult: null,
