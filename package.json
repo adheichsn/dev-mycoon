@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "postinstall": "flowbite-react patch",
-    "init-db": "node scripts/init-db.js"
+    "init-db": "node script/init-db.js"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

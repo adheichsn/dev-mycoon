@@ -1,5 +1,6 @@
-import { db } from "../lib/db.js";
-import bcrypt from "bcrypt";
+require("dotenv").config();
+const bcrypt = require("bcrypt");
+const { db } = require("../lib/db");
 
 async function initializeDatabase() {
     const connection = await db.getConnection();
