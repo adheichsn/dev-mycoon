@@ -63,7 +63,7 @@ NEXT_PUBLIC_BASE_URL=http://localhost:3000
 
 - Inisialisasi Database
     ```bash
-    npm install
+    npm run init-db
     ```
 
 - Jalankan Aplikasi (Development)
