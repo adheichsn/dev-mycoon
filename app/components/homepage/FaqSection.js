@@ -64,7 +64,7 @@ const faqs = [
 
 export default function FAQSection() {
     return (
-        <section className="bg-white py-16 px-4">
+        <section className="bg-white py-16 px-4" id="faq">
             <Container maxWidth="md">
                 <h2 className="text-3xl md:text-4xl font-extrabold text-center mb-5">
                     Pertanyaan Seputar MyCoon

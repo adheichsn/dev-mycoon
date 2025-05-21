@@ -70,7 +70,7 @@ export default function EditModal({ open, onClose, data, onSave }) {
                 showSnackbar('Foto profil Anda dihapus dan diganti ke default.', 'success');
 
                 onClose();
-                window.location.reload(); // ✅ Aman fallback untuk refresh session dan UI
+                window.location.reload();
             } else {
                 showSnackbar('Gagal reset avatar', 'error');
             }
@@ -152,10 +152,8 @@ export default function EditModal({ open, onClose, data, onSave }) {
                             </Box>
                         </Box>
                     </Box>
-
-                    <TextField name="name" label="Nama" fullWidth value={form.name} onChange={handleInput} margin="dense" />
-                    <TextField name="username" label="Username" fullWidth value={form.username || ''} onChange={handleInput} margin="dense" />
                 </DialogContent>
+                
                 <DialogActions>
                     <Button onClick={onClose}>BATAL</Button>
                     <Button variant="contained" color="error" onClick={handleSubmit}>SIMPAN</Button>

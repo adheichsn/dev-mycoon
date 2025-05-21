@@ -5,7 +5,7 @@ import { MdEmail, MdPhone } from "react-icons/md";
 const navigation = {
     legal: [
         { name: "Privacy & Terms", href: "/privacy" },
-        { name: "FAQ", href: "#" },
+        { name: "FAQ", href: "#faq" },
     ],
 };
 
