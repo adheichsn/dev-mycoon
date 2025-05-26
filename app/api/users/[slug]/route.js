@@ -6,7 +6,7 @@ import { requireAdmin } from "@/lib/middleware/auth";
 export async function GET() {
     try {
         const [users] = await db.query(`
-            SELECT id, name, email, role, username, location, job_position
+            SELECT id, name, email, role, username, location, job_position, gender
             FROM users
         `);
         return NextResponse.json(users);
@@ -17,21 +17,27 @@ export async function GET() {
 }
 
 export async function PUT(req, props) {
-    const params = await props.params;
+    const { slug } = props.params;
+    const id = slug;
+
     const session = await requireAdmin(req);
+    // console.log("Token/session:", session);
+
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 
-    const { id } = params;
+    const body = await req.json();
+    console.log("New data:", body);
+    console.log("Updating user ID:", id);
 
-    const { name, email, role, username, location, job_position, trex } = await req.json();
+    const { name, email, role, username, location, job_position, trex, gender } = body;
 
     await db.query(
         `
         UPDATE users 
-        SET name = ?, email = ?, role = ?, username = ?, location = ?, job_position = ?, trex = ?
+        SET name = ?, email = ?, role = ?, username = ?, location = ?, job_position = ?, trex = ?, gender = ?
         WHERE id = ?
         `,
-        [name, email, role, username, location, job_position, trex, id]
+        [name, email, role, username, location, job_position, trex, gender, id]
     );
 
     return NextResponse.json({ message: "User updated" });

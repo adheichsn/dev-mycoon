@@ -28,6 +28,7 @@ export async function GET(req) {
                 users.username,
                 users.location,
                 users.job_position,
+                users.gender,
                 users.trex,
                 divisions.name AS division,
                 witels.name AS witel
@@ -62,7 +63,8 @@ export async function POST(req) {
             job_position = null,
             division_id = null,
             witel_id = null,
-            trex = null
+            trex = null,
+            gender = "none"
         } = await req.json();
 
         if (!name || !email || !password) {
@@ -78,7 +80,7 @@ export async function POST(req) {
 
         await db.query(`
             INSERT INTO users
-                (name, email, password, role, username, location, job_position, division_id, witel_id, trex)
+                (name, email, password, role, username, location, job_position, division_id, witel_id, trex, gender)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [
             name,
@@ -90,7 +92,8 @@ export async function POST(req) {
             job_position,
             division_id,
             witel_id,
-            trex
+            trex,
+            gender
         ]);
 
         return NextResponse.json({ message: "User created successfully" }, { status: 201 });

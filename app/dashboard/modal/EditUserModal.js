@@ -21,7 +21,7 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
         location: "",
         job_position: "",
         role: "user",
-        trex: "",
+        gender: "none", // ✅ tambahkan gender
         division_id: "",
         witel_id: "",
     });
@@ -30,7 +30,6 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
     const [witels, setWitels] = useState([]);
     const [usernameError, setUsernameError] = useState("");
 
-    // Load initial user data and divisions
     useEffect(() => {
         if (user) {
             setFormData({
@@ -40,7 +39,7 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
                 location: user.location || "",
                 job_position: user.job_position || "",
                 role: user.role || "user",
-                trex: user.trex || "",
+                gender: user.gender || "none", // ✅ isi awal gender
                 division_id: user.division_id || "",
                 witel_id: user.witel_id || "",
             });
@@ -51,7 +50,6 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
             .then(setDivisions);
     }, [user]);
 
-    // Load witels when division changes
     useEffect(() => {
         if (formData.division_id) {
             fetch(`/api/users/witels?division_id=${formData.division_id}`)
@@ -73,11 +71,7 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
             });
 
             const data = await res.json();
-            if (data.exists) {
-                setUsernameError("Username already taken");
-            } else {
-                setUsernameError("");
-            }
+            setUsernameError(data.exists ? "Username already taken" : "");
         } catch (error) {
             console.error("Error checking username:", error);
         }
@@ -88,7 +82,7 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
 
         setFormData((prev) => ({
             ...prev,
-            [name]: name === "division_id" || name === "witel_id" ? Number(value) : value,
+            [name]: ["division_id", "witel_id"].includes(name) ? Number(value) : value,
             ...(name === "division_id" ? { witel_id: "" } : {}),
         }));
 
@@ -103,7 +97,10 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
 
         const res = await fetch(`/api/users/${user.id}`, {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json",
+            },
+            credentials: "include",
             body: JSON.stringify(formData),
         });
 
@@ -142,7 +139,6 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
                         />
                         <TextField label="Location" name="location" value={formData.location} onChange={handleChange} fullWidth />
                         <TextField label="Job Position" name="job_position" value={formData.job_position} onChange={handleChange} fullWidth />
-                        <TextField label="Trex" name="trex" value={formData.trex} onChange={handleChange} fullWidth />
                         <TextField
                             label="Role"
                             name="role"
@@ -154,6 +150,21 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
                             <MenuItem value="user">User</MenuItem>
                             <MenuItem value="admin">Admin</MenuItem>
                         </TextField>
+
+                        <TextField
+                            label="Gender"
+                            name="gender"
+                            value={formData.gender}
+                            onChange={handleChange}
+                            select
+                            fullWidth
+                            required
+                        >
+                            <MenuItem value="PRIA">Pria</MenuItem>
+                            <MenuItem value="WANITA">Wanita</MenuItem>
+                            <MenuItem value="none">Non-Binary</MenuItem>
+                        </TextField>
+
                         <TextField
                             label="Division"
                             name="division_id"
@@ -193,7 +204,7 @@ export default function EditUserModal({ user, onClose, onUpdate }) {
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={onClose} color="inherit">Cancel</Button>
-                    <Button type="submit" variant="contained" color="error" disabled={!!usernameError}>
+                    <Button type="submit" variant="contained" color="primary" disabled={!!usernameError}>
                         Save
                     </Button>
                 </DialogActions>

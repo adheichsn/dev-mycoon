@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 
 export async function POST(req) {
     try {
-        const { name, email, password, division_id, witel_id } = await req.json();
+        const { name, email, password, division_id, witel_id, gender = "none" } = await req.json();
 
         if (!name || !email || !password || !division_id || !witel_id) {
             return new Response(JSON.stringify({ message: "All fields are required" }), {
@@ -19,7 +19,7 @@ export async function POST(req) {
             });
         }
 
-        const [existingUser] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
+        const [existingUser] = await db.query("SELECT id FROM users WHERE email = ?", [email]);
         if (existingUser.length > 0) {
             return new Response(JSON.stringify({ message: "Email already exists" }), {
                 status: 400,
@@ -28,9 +28,12 @@ export async function POST(req) {
         }
 
         const hashedPassword = await bcrypt.hash(password, 10);
+
         await db.query(
-            "INSERT INTO users (name, email, password, division_id, witel_id) VALUES (?, ?, ?, ?, ?)",
-            [name, email, hashedPassword, division_id, witel_id]
+            `INSERT INTO users 
+        (name, email, password, division_id, witel_id, gender) 
+       VALUES (?, ?, ?, ?, ?, ?)`,
+            [name, email, hashedPassword, division_id, witel_id, gender]
         );
 
         return new Response(JSON.stringify({ message: "User registered successfully" }), {

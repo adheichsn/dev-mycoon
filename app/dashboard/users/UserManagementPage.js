@@ -100,6 +100,15 @@ export default function UserManagementPage() {
     const columns = [
         { field: "name", headerName: "Name", flex: 1 },
         { field: "email", headerName: "Email", flex: 1.5 },
+        {
+            field: "gender",
+            headerName: "Gender",
+            flex: 1,
+            renderCell: (params) =>
+                params.value === "none"
+                    ? "Non-Binary"
+                    : params.value,
+        },
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },

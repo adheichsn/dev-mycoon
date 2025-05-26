@@ -4,10 +4,15 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import Snackbar from "@mui/material/Snackbar";
-import Alert from "@mui/material/Alert";
-import Visibility from "@mui/icons-material/Visibility";
-import VisibilityOff from "@mui/icons-material/VisibilityOff";
+import {
+    Snackbar,
+    Alert,
+    InputAdornment,
+    IconButton,
+    TextField,
+    MenuItem,
+} from "@mui/material";
+import { Visibility, VisibilityOff } from "@mui/icons-material";
 
 export default function RegisterForm() {
     const [formData, setFormData] = useState({
@@ -17,6 +22,7 @@ export default function RegisterForm() {
         confirmPassword: "",
         division_id: "",
         witel_id: "",
+        gender: "none",
     });
 
     const [divisions, setDivisions] = useState([]);
@@ -30,26 +36,18 @@ export default function RegisterForm() {
     const router = useRouter();
 
     useEffect(() => {
-        const fetchDivisions = async () => {
-            try {
-                const res = await fetch("/api/users/divisions");
-                const data = await res.json();
-                setDivisions(Array.isArray(data) ? data : []);
-            } catch {
-                setDivisions([]);
-            }
-        };
-        fetchDivisions();
+        fetch("/api/users/divisions")
+            .then((res) => res.json())
+            .then((data) => setDivisions(data || []));
     }, []);
 
     const handleDivisionChange = async (e) => {
         const division_id = e.target.value;
         setFormData((prev) => ({ ...prev, division_id, witel_id: "" }));
-
         try {
             const res = await fetch(`/api/users/witels?division_id=${division_id}`);
             const data = await res.json();
-            setWitels(Array.isArray(data) ? data : []);
+            setWitels(data || []);
         } catch {
             setWitels([]);
         }
@@ -66,7 +64,8 @@ export default function RegisterForm() {
         setOpen(true);
     };
 
-    const validateEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    const validateEmail = (email) =>
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -99,15 +98,9 @@ export default function RegisterForm() {
 
     return (
         <div className="flex min-h-screen w-full bg-gray-100">
-            {/* LEFT */}
-            <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
-                {/* Backgrounds */}
-                <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-20" />
-                <div className="absolute bottom-0 left-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg-1.png')] z-0 opacity-20" />
-
-                {/* Form */}
-                <form onSubmit={handleSubmit} className="relative z-10 w-full max-w-sm md:max-w-md">
-                    <div className="flex justify-center mb-6">
+            <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6">
+                <form onSubmit={handleSubmit} className="w-full max-w-sm md:max-w-md">
+                    <div className="mb-6 flex justify-center">
                         <Link href="/">
                             <Image src="/image/corpu.png" alt="Logo" width={200} height={100} priority />
                         </Link>
@@ -116,109 +109,116 @@ export default function RegisterForm() {
                     <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Buat akun MyCoon</h2>
                     <p className="text-sm text-gray-500 text-center mb-6">Mulai perjalananmu dalam consultative selling!</p>
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700">Nama Lengkap</label>
-                        <input
-                            type="text"
-                            name="name"
-                            value={formData.name}
-                            onChange={handleChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        />
-                    </div>
+                    <TextField
+                        label="Nama Lengkap"
+                        name="name"
+                        value={formData.name}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                    />
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700">Email</label>
-                        <input
-                            type="email"
-                            name="email"
-                            value={formData.email}
-                            onChange={handleChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        />
-                    </div>
+                    <TextField
+                        label="Email"
+                        name="email"
+                        value={formData.email}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                    />
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700">Divisi Regional</label>
-                        <select
-                            name="division_id"
-                            value={formData.division_id}
-                            onChange={handleDivisionChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        >
-                            <option value="">Pilih Divisi</option>
-                            {divisions.map((d) => (
-                                <option key={d.id} value={d.id}>{d.name}</option>
-                            ))}
-                        </select>
-                    </div>
+                    <TextField
+                        select
+                        label="Jenis Kelamin"
+                        name="gender"
+                        value={formData.gender}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                    >
+                        <MenuItem value="PRIA">Pria</MenuItem>
+                        <MenuItem value="WANITA">Wanita</MenuItem>
+                        <MenuItem value="none">Non-Binary</MenuItem>
+                    </TextField>
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700">Wilayah (Witel)</label>
-                        <select
-                            name="witel_id"
-                            value={formData.witel_id}
-                            onChange={handleChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        >
-                            <option value="">Pilih Wilayah</option>
-                            {witels.length > 0 ? (
-                                witels.map((w) => (
-                                    <option key={w.id} value={w.id}>{w.name}</option>
-                                ))
-                            ) : (
-                                <option value="" disabled>Tidak ada wilayah</option>
-                            )}
-                        </select>
-                    </div>
+                    <TextField
+                        select
+                        label="Divisi Regional"
+                        name="division_id"
+                        value={formData.division_id}
+                        onChange={handleDivisionChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                    >
+                        <MenuItem value="">Pilih Divisi</MenuItem>
+                        {divisions.map((d) => (
+                            <MenuItem key={d.id} value={d.id}>{d.name}</MenuItem>
+                        ))}
+                    </TextField>
 
-                    <div className="mb-4 relative">
-                        <label className="block text-sm font-medium text-gray-700">Kata Sandi</label>
-                        <input
-                            type={showPassword ? "text" : "password"}
-                            name="password"
-                            value={formData.password}
-                            onChange={handleChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        />
-                        <span className="absolute right-3 top-9 text-gray-500 cursor-pointer" onClick={() => setShowPassword(!showPassword)}>
-                            {showPassword ? <VisibilityOff /> : <Visibility />}
-                        </span>
-                    </div>
+                    <TextField
+                        select
+                        label="Wilayah (Witel)"
+                        name="witel_id"
+                        value={formData.witel_id}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                    >
+                        <MenuItem value="">Pilih Wilayah</MenuItem>
+                        {witels.map((w) => (
+                            <MenuItem key={w.id} value={w.id}>{w.name}</MenuItem>
+                        ))}
+                    </TextField>
 
-                    <div className="mb-4 relative">
-                        <label className="block text-sm font-medium text-gray-700">Konfirmasi Kata Sandi</label>
-                        <input
-                            type={showConfirm ? "text" : "password"}
-                            name="confirmPassword"
-                            value={formData.confirmPassword}
-                            onChange={handleChange}
-                            required
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-red-600"
-                        />
-                        <span className="absolute right-3 top-9 text-gray-500 cursor-pointer" onClick={() => setShowConfirm(!showConfirm)}>
-                            {showConfirm ? <VisibilityOff /> : <Visibility />}
-                        </span>
-                    </div>
+                    <TextField
+                        label="Kata Sandi"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
+                        value={formData.password}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                        InputProps={{
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    <IconButton onClick={() => setShowPassword((prev) => !prev)} edge="end">
+                                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
+                                </InputAdornment>
+                            )
+                        }}
+                    />
+
+                    <TextField
+                        label="Konfirmasi Kata Sandi"
+                        name="confirmPassword"
+                        type={showConfirm ? "text" : "password"}
+                        value={formData.confirmPassword}
+                        onChange={handleChange}
+                        fullWidth
+                        required
+                        margin="normal"
+                        InputProps={{
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    <IconButton onClick={() => setShowConfirm((prev) => !prev)} edge="end">
+                                        {showConfirm ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
+                                </InputAdornment>
+                            )
+                        }}
+                    />
 
                     <div className="flex items-start mb-4 text-sm text-gray-600">
-                        <input
-                            type="checkbox"
-                            className="mt-1 mr-2"
-                            checked={agree}
-                            onChange={(e) => setAgree(e.target.checked)}
-                        />
-                        <span>
-                            Saya menyetujui{" "}
-                            <Link href="/privacy" className="text-red-600 underline" target="_blank">
-                                Kebijakan Privasi & Syarat
-                            </Link>
-                        </span>
+                        <input type="checkbox" className="mt-1 mr-2" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+                        <span>Saya menyetujui <Link href="/privacy" className="text-red-600 underline" target="_blank">Kebijakan Privasi & Syarat</Link></span>
                     </div>
 
                     <button type="submit" className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 font-semibold">
@@ -226,10 +226,7 @@ export default function RegisterForm() {
                     </button>
 
                     <p className="text-sm text-center mt-4 text-gray-500">
-                        Sudah punya akun?{" "}
-                        <Link href="/pages/login" className="text-red-600 font-medium hover:underline">
-                            Masuk
-                        </Link>
+                        Sudah punya akun? <Link href="/pages/login" className="text-red-600 font-medium hover:underline">Masuk</Link>
                     </p>
 
                     <p className="text-xs text-center text-gray-400 mt-8">
@@ -238,21 +235,13 @@ export default function RegisterForm() {
                 </form>
             </div>
 
-            {/* RIGHT */}
-            <div className="hidden md:flex w-1/2 bg-cover bg-center bg-[url('/image/bg-merah.png')] text-white relative items-center justify-center">
+            <div className="hidden md:flex w-1/2 bg-cover bg-center bg-[url('/image/bg-merah.png')] text-white items-center justify-center">
                 <div className="flex flex-col items-center text-center px-8">
                     <h2 className="text-2xl font-semibold mb-6">Game On - Skill Up</h2>
-                    <Image
-                        src="/image/mycoon-laptop.png"
-                        alt="Raccoon Mascot"
-                        width={500}
-                        height={500}
-                        className="max-w-full h-auto"
-                    />
+                    <Image src="/image/mycoon-laptop.png" alt="Raccoon Mascot" width={500} height={500} />
                 </div>
             </div>
 
-            {/* Snackbar */}
             <Snackbar
                 open={open}
                 autoHideDuration={4000}

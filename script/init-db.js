@@ -95,6 +95,7 @@ async function initializeDatabase() {
         };
 
         await addColumn("username", "VARCHAR(100)");
+        await addColumn("gender", "VARCHAR(20) DEFAULT 'none'");
         await addColumn("location", "VARCHAR(100)");
         await addColumn("job_position", "VARCHAR(100)");
         await addColumn("trex", "TEXT");
@@ -156,10 +157,10 @@ async function initializeDatabase() {
             await connection.query(`
                 INSERT INTO badges (label, description, image_url)
                 VALUES 
-                    ('Consultative Master', 'Kamu sudah berada di level tertinggi! Konsisten menjaga standar consultative selling di setiap tahap membuatmu layak jadi mentor dan panutan bagi yang lain.', 'https://iili.io/3gnhis1.png'),
-                    ('Strategic Challenger', 'Kamu selalu gesit dan penuh inisiatif. Strategi yang kamu jalankan kuat dan berdampak, walau masih ada sedikit ruang untuk penyempurnaan di beberapa area.', 'https://iili.io/3gnkV5u.png'),
-                    ('Engaged Collaborator', 'Kamu menunjukkan komitmen yang kuat untuk terus bertumbuh. Ayo asah lagi teknik consultative sellingmu agar makin mantap di semua lini!', 'https://iili.io/3gnvxhx.md.png'),
-                    ('Learning Advocate', 'Kamu sedang membangun fondasi yang baik. Terus belajar dan kembangkan kemampuanmu potensi  besarmu siap untuk ditingkatkan!', 'https://iili.io/3gnkDdX.md.png')
+                    ('Consultative Master', 'Kamu sudah berada di level tertinggi! Konsisten menjaga standar consultative selling di setiap tahap membuatmu layak jadi mentor dan panutan bagi yang lain.', 'https://iili.io/3bjhR72.md.png'),
+                    ('Strategic Challenger', 'Kamu selalu gesit dan penuh inisiatif. Strategi yang kamu jalankan kuat dan berdampak, walau masih ada sedikit ruang untuk penyempurnaan di beberapa area.', 'https://iili.io/3bjhAdl.png'),
+                    ('Engaged Collaborator', 'Kamu menunjukkan komitmen yang kuat untuk terus bertumbuh. Ayo asah lagi teknik consultative sellingmu agar makin mantap di semua lini!', 'https://iili.io/3bjhTg4.png'),
+                    ('Learning Advocate', 'Kamu sedang membangun fondasi yang baik. Terus belajar dan kembangkan kemampuanmu potensi  besarmu siap untuk ditingkatkan!', 'https://iili.io/3bjhI1f.png')
             `);
             console.log("✅ Data awal badges ditambahkan.");
         }

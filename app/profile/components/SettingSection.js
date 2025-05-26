@@ -32,6 +32,7 @@ export default function SettingSection() {
         job_position: '',
         division_id: '',
         witel_id: '',
+        gender: 'none',
         newEmail: '',
         confirmPassword: '',
         oldPass: '',
@@ -75,6 +76,7 @@ export default function SettingSection() {
                     job_position: data.job_position || '',
                     division_id: data.division_id || '',
                     witel_id: data.witel_id || '',
+                    gender: data.gender || 'none',
                 }));
             } else {
                 setSnackbar({ open: true, message: data?.error || 'Gagal memuat profil', severity: 'error' });
@@ -239,6 +241,19 @@ export default function SettingSection() {
                         <TextField label="Email" fullWidth value={profile.email} disabled margin="dense" />
                         <TextField label="Username" name="username" fullWidth value={form.username} onChange={handleInput} margin="dense" />
                         <TextField label="Location" name="location" fullWidth value={form.location} onChange={handleInput} margin="dense" />
+                        <TextField
+                            label="Gender"
+                            name="gender"
+                            select
+                            fullWidth
+                            value={form.gender}
+                            onChange={handleInput}
+                            margin="dense"
+                        >
+                            <MenuItem value="PRIA">PRIA</MenuItem>
+                            <MenuItem value="WANITA">WANITA</MenuItem>
+                            <MenuItem value="none">Non-Binary</MenuItem>
+                        </TextField>
                     </Grid>
 
                     {/* Kanan */}
@@ -268,40 +283,9 @@ export default function SettingSection() {
                         {loadingSave ? 'Menyimpan...' : 'Simpan Perubahan'}
                     </Button>
                 </Box>
-
-                {/* Modal Email */}
-                <Dialog open={openEmailModal} onClose={() => setOpenEmailModal(false)} fullWidth maxWidth="sm">
-                    <DialogTitle>Ubah Email</DialogTitle>
-                    <DialogContent>
-                        <TextField label="Email Baru" name="newEmail" fullWidth margin="dense" value={form.newEmail} onChange={handleInput} />
-                        <TextField label="Konfirmasi Password" name="confirmPassword" type="password" fullWidth margin="dense" value={form.confirmPassword} onChange={handleInput} />
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setOpenEmailModal(false)}>Batal</Button>
-                        <Button variant="contained" color="error" onClick={handleEmailUpdate} disabled={loadingEmail}>
-                            {loadingEmail ? 'Mengubah...' : 'Ubah Email'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
-
-                {/* Modal Password */}
-                <Dialog open={openPasswordModal} onClose={() => setOpenPasswordModal(false)} fullWidth maxWidth="sm">
-                    <DialogTitle>Ubah Password</DialogTitle>
-                    <DialogContent>
-                        <TextField label="Password Lama" name="oldPass" type="password" fullWidth margin="dense" value={form.oldPass} onChange={handleInput} />
-                        <TextField label="Password Baru" name="newPass" type="password" fullWidth margin="dense" value={form.newPass} onChange={handleInput} />
-                        <TextField label="Konfirmasi Password" name="confirmPass" type="password" fullWidth margin="dense" value={form.confirmPass} onChange={handleInput} />
-                    </DialogContent>
-                    <DialogActions>
-                        <Button onClick={() => setOpenPasswordModal(false)}>Batal</Button>
-                        <Button variant="contained" color="error" onClick={handlePasswordUpdate} disabled={loadingPassword}>
-                            {loadingPassword ? 'Mengubah...' : 'Ubah Password'}
-                        </Button>
-                    </DialogActions>
-                </Dialog>
             </Paper>
 
-            {/* Snackbar (global, di luar Paper) */}
+            {/* Snackbar */}
             <Snackbar
                 open={snackbar.open}
                 autoHideDuration={4000}

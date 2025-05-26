@@ -1,4 +1,4 @@
-'use client';
+"use client";
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,9 @@ import Image from "next/image";
 
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
+import TextField from "@mui/material/TextField";
+import InputAdornment from "@mui/material/InputAdornment";
+import IconButton from "@mui/material/IconButton";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 
@@ -32,13 +35,22 @@ export default function LoginForm() {
         }
     }, []);
 
+    const waitUntilSessionExists = async (maxTries = 10, delay = 300) => {
+        for (let i = 0; i < maxTries; i++) {
+            const session = await getSession();
+            if (session?.user?.role) return session;
+            await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+        return null;
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setLoading(true);
 
         const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
         if (!isValidEmail) {
-            setMessage("Invalid email format.");
+            setMessage("Format email tidak valid.");
             setType("error");
             setOpen(true);
             setLoading(false);
@@ -67,36 +79,31 @@ export default function LoginForm() {
             return;
         }
 
-        const checkSession = async (tries = 5) => {
-            const session = await getSession();
-            const role = session?.user?.role;
+        const session = await waitUntilSessionExists();
 
-            if (session?.user?.token) {
-                localStorage.setItem("accessToken", session.user.token);
-            }
+        if (session?.user?.token) {
+            localStorage.setItem("accessToken", session.user.token);
+        }
 
-            if (role) {
-                router.push(role === "admin" ? "/dashboard" : "/simulation");
-            } else if (tries > 0) {
-                setTimeout(() => checkSession(tries - 1), 500);
-            } else {
-                setMessage("Failed to retrieve session.");
-                setType("error");
-                setOpen(true);
-            }
+        const role = session?.user?.role;
 
-            setLoading(false);
-        };
+        if (role) {
+            router.push(role === "admin" ? "/dashboard" : "/simulation");
+        } else {
+            setMessage("Failed to retrieve session.");
+            setType("error");
+            setOpen(true);
+        }
 
-        checkSession();
+        setLoading(false);
     };
+
 
     return (
         <div className="flex min-h-screen w-full">
-            {/* LEFT SECTION */}
+            {/* LEFT */}
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
-                {/* Background */}
-                <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0" />
+                <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
 
                 {/* Snackbar */}
                 <Snackbar
@@ -123,38 +130,41 @@ export default function LoginForm() {
                         Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
 
-                    <div className="mb-4">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
-                        <input
-                            type="email"
-                            value={email}
-                            onChange={(e) => setEmail(e.target.value)}
-                            required
-                            placeholder="Masukkan email"
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500"
-                        />
-                    </div>
+                    <TextField
+                        label="Email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                        fullWidth
+                        margin="normal"
+                        placeholder="Masukkan email"
+                    />
 
-                    <div className="mb-4 relative">
-                        <label className="block text-sm font-medium text-gray-700 mb-1">Kata Sandi</label>
-                        <input
-                            id="password"
-                            type={showPassword ? "text" : "password"}
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            required
-                            placeholder="Kata Sandi"
-                            className="w-full px-4 py-2 border border-gray-300 rounded focus:outline-none focus:ring-2 focus:ring-red-500"
-                        />
-                        <span
-                            className="absolute right-3 top-9 cursor-pointer text-gray-500"
-                            onClick={() => setShowPassword(!showPassword)}
-                        >
-                            {showPassword ? <VisibilityOff /> : <Visibility />}
-                        </span>
-                    </div>
+                    <TextField
+                        label="Kata Sandi"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        fullWidth
+                        margin="normal"
+                        placeholder="Kata Sandi"
+                        InputProps={{
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    <IconButton
+                                        onClick={() => setShowPassword(!showPassword)}
+                                        edge="end"
+                                    >
+                                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
 
-                    <div className="flex items-center justify-between text-sm mb-6">
+                    <div className="flex items-center justify-between text-sm mt-2 mb-6">
                         <label className="flex items-center space-x-2">
                             <input
                                 type="checkbox"
@@ -176,7 +186,7 @@ export default function LoginForm() {
                     </button>
 
                     <p className="text-sm text-center text-gray-500 mt-6">
-                        Belum mempunyai akun?{" "}
+                        Belum punya akun?{" "}
                         <Link href="/pages/register" className="text-red-600 font-medium hover:underline">
                             Buat Akun
                         </Link>
@@ -188,7 +198,7 @@ export default function LoginForm() {
                 </form>
             </div>
 
-            {/* RIGHT SECTION */}
+            {/* RIGHT */}
             <div className="hidden md:flex w-1/2 bg-cover bg-center bg-[url('/image/bg-merah.png')] text-white relative items-center justify-center">
                 <div className="flex flex-col items-center text-center px-8">
                     <h2 className="text-2xl font-semibold mb-6">Game On - Skill Up</h2>
@@ -201,7 +211,6 @@ export default function LoginForm() {
                     />
                 </div>
             </div>
-
         </div>
     );
 }

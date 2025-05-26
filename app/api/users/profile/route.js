@@ -31,6 +31,7 @@ export async function GET(req) {
         const [rows] = await db.query(`
             SELECT 
                 u.id, u.name, u.email, u.username, u.location, u.job_position, u.trex,
+                u.gender,
                 u.profile_picture,
                 u.division_id, d.name AS division_name,
                 u.witel_id, w.name AS witel_name
@@ -77,7 +78,7 @@ export async function POST(req) {
         }
 
         const allowedFields = [
-            "name", "username", "location", "job_position", "trex", "division_id", "witel_id"
+            "name", "username", "gender", "location", "job_position", "trex", "division_id", "witel_id"
         ];
 
         const updates = [];

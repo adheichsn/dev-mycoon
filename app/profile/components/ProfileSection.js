@@ -107,7 +107,6 @@ export default function ProfileSection() {
 
     return (
         <Paper sx={{ p: 4, borderRadius: 3 }}>
-            {/* Header */}
             <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
                 <Typography variant="h6" fontWeight="bold">Profil Saya</Typography>
                 <IconButton onClick={() => setOpen(true)} color="error">
@@ -115,7 +114,6 @@ export default function ProfileSection() {
                 </IconButton>
             </Box>
 
-            {/* Avatar */}
             <Box display="flex" alignItems="center" gap={2} mb={4}>
                 <Avatar
                     key={profile.profile_picture}
@@ -126,20 +124,32 @@ export default function ProfileSection() {
                     }
                     sx={{ width: 72, height: 72 }}
                 />
-
                 <Box>
                     <Typography fontWeight="bold" fontSize={18}>{profile.name}</Typography>
                     <Typography fontSize={14} color="text.secondary">{profile.email}</Typography>
                 </Box>
             </Box>
 
-            {/* 2 Kolom Field */}
+            {/* 2 Kolom Grid */}
             <Grid container spacing={2}>
                 <Grid item xs={12} md={6}>
                     <TextField label="Nama" value={profile.name} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
                     <TextField label="Email" value={profile.email} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
                     <TextField label="Username" value={profile.username || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
                     <TextField label="Location" value={profile.location || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    <TextField
+                        label="Gender"
+                        value={
+                            profile.gender === 'PRIA' || profile.gender === 'WANITA'
+                                ? profile.gender
+                                : 'Tidak Menjawab'
+                        }
+                        fullWidth
+                        disabled
+                        margin="dense"
+                        InputProps={{ readOnly: true }}
+                        sx={readonlyFieldStyle}
+                    />
                 </Grid>
                 <Grid item xs={12} md={6}>
                     <TextField label="Divisi Regional" value={profile.division_name || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
@@ -148,7 +158,6 @@ export default function ProfileSection() {
                 </Grid>
             </Grid>
 
-            {/* Modal Edit */}
             {open && (
                 <EditModal
                     open={open}
