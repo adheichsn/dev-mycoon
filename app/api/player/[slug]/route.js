@@ -27,8 +27,8 @@ export async function GET(_, props) {
         const connection = await db.getConnection();
 
         const [userRows] = await connection.execute(`
-            SELECT users.id AS user_id, users.name AS user_name,
-            divisions.name AS division_name, witels.name AS witel_name
+            SELECT users.id AS user_id, users.name AS user_name, users.gender,
+                   divisions.name AS division_name, witels.name AS witel_name
             FROM users
             LEFT JOIN divisions ON users.division_id = divisions.id
             LEFT JOIN witels ON users.witel_id = witels.id
@@ -76,6 +76,7 @@ export async function GET(_, props) {
             user: {
                 id: userInfo.user_id,
                 name: userInfo.user_name,
+                gender: userInfo.gender || "none",
                 division: userInfo.division_name,
                 witel: userInfo.witel_name
             },

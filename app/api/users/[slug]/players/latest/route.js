@@ -4,7 +4,6 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// Convert slug to user ID
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
@@ -15,7 +14,6 @@ async function resolveUserId(slug) {
     }
 }
 
-// Medal classification
 function classify(score) {
     if (score >= 16) return "gold";
     if (score >= 12) return "silver";
@@ -23,7 +21,6 @@ function classify(score) {
     return null;
 }
 
-// Final badge logic
 function getFinalBadge({ gold, silver }) {
     if (gold === 5) return "Consultative Master";
     if (gold >= 3 && gold <= 4) return "Strategic Challenger";
@@ -32,7 +29,6 @@ function getFinalBadge({ gold, silver }) {
     return "Learning Advocate";
 }
 
-// GET latest player and evaluate badge from scores
 export async function GET(_, { params }) {
     const userId = await resolveUserId(params.slug);
     if (!userId) {
@@ -40,7 +36,6 @@ export async function GET(_, { params }) {
     }
 
     try {
-        // Step 1: Get latest player ID
         const [latestPlayer] = await db.execute(`
             SELECT id
             FROM players
@@ -50,20 +45,20 @@ export async function GET(_, { params }) {
         `, [userId]);
 
         if (!latestPlayer.length) {
-            // Jika tidak ada data player, kembalikan template data default
             const [userRow] = await db.execute(`
-        SELECT u.name AS user_name, d.name AS division, w.name AS witel
-        FROM users u
-        LEFT JOIN divisions d ON u.division_id = d.id
-        LEFT JOIN witels w ON u.witel_id = w.id
-        WHERE u.id = ?
-    `, [userId]);
+                SELECT u.name AS user_name, u.gender, d.name AS division, w.name AS witel
+                FROM users u
+                LEFT JOIN divisions d ON u.division_id = d.id
+                LEFT JOIN witels w ON u.witel_id = w.id
+                WHERE u.id = ?
+            `, [userId]);
 
             const user = userRow[0];
 
             return NextResponse.json({
                 user: {
                     name: user?.user_name ?? null,
+                    gender: user?.gender ?? "none",
                     division: user?.division ?? null,
                     witel: user?.witel ?? null,
                 },
@@ -94,7 +89,6 @@ export async function GET(_, { params }) {
 
         const playerId = latestPlayer[0].id;
 
-        // Step 2: Get player + user info
         const [rows] = await db.execute(`
             SELECT 
                 p.id AS player_id,
@@ -109,6 +103,7 @@ export async function GET(_, { params }) {
                 p.scenario_json,
                 p.created_at,
                 u.name AS user_name,
+                u.gender,
                 d.name AS division,
                 w.name AS witel
             FROM players p
@@ -120,7 +115,6 @@ export async function GET(_, { params }) {
 
         const row = rows[0];
 
-        // Step 3: Get journals
         const [journals] = await db.execute(`
             SELECT game_stage, content, created_at
             FROM player_journals
@@ -128,7 +122,6 @@ export async function GET(_, { params }) {
             ORDER BY created_at ASC
         `, [playerId]);
 
-        // Step 4: Parse scenario_json (for info only)
         let scenarioData = null;
         try {
             scenarioData = typeof row.scenario_json === "string"
@@ -136,7 +129,6 @@ export async function GET(_, { params }) {
                 : row.scenario_json;
         } catch { }
 
-        // Step 5: Calculate badge from 5 main scores
         const mainScores = [
             row.prospecting_and_profiling_score,
             row.rapport_score,
@@ -158,10 +150,10 @@ export async function GET(_, { params }) {
             medalStats: { gold, silver, bronze }
         };
 
-        // Step 6: Return response
         return NextResponse.json({
             user: {
                 name: row.user_name,
+                gender: row.gender ?? "none",
                 division: row.division,
                 witel: row.witel,
             },
