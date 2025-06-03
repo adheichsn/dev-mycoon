@@ -13,8 +13,12 @@ import InputAdornment from "@mui/material/InputAdornment";
 import IconButton from "@mui/material/IconButton";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
+import Fade from "@mui/material/Fade";
+
+import IntegrationNoticeDialog from "./ui/IntegrationNoticeDialog";
 
 export default function LoginForm() {
+    const [loginMethod, setLoginMethod] = useState("email");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
@@ -35,6 +39,7 @@ export default function LoginForm() {
         }
     }, []);
 
+    // Utility function to wait for session availability
     const waitUntilSessionExists = async (maxTries = 10, delay = 300) => {
         for (let i = 0; i < maxTries; i++) {
             const session = await getSession();
@@ -47,16 +52,21 @@ export default function LoginForm() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setLoading(true);
+        setMessage("");
 
-        const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-        if (!isValidEmail) {
-            setMessage("Format email tidak valid.");
-            setType("error");
-            setOpen(true);
-            setLoading(false);
-            return;
+        if (loginMethod === "email") {
+            // Validasi email format
+            const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+            if (!isValidEmail) {
+                setMessage("Format email tidak valid.");
+                setType("error");
+                setOpen(true);
+                setLoading(false);
+                return;
+            }
         }
 
+        // Simpan email untuk fitur "remember me"
         if (rememberMe) {
             localStorage.setItem("rememberMe", "true");
             localStorage.setItem("rememberedEmail", email);
@@ -65,42 +75,58 @@ export default function LoginForm() {
             localStorage.removeItem("rememberedEmail");
         }
 
-        const res = await signIn("credentials", {
-            redirect: false,
-            email,
-            password,
-        });
+        if (loginMethod === "email") {
+            // Login via email/password dengan NextAuth provider "credentials-email"
+            const res = await signIn("credentials-email", {
+                redirect: false,
+                email,
+                password,
+            });
 
-        if (res?.error) {
-            setMessage(res.error);
-            setType("error");
-            setOpen(true);
-            setLoading(false);
-            return;
-        }
+            if (res?.error) {
+                setMessage(res.error);
+                setType("error");
+                setOpen(true);
+                setLoading(false);
+                return;
+            }
 
-        const session = await waitUntilSessionExists();
-
-        if (session?.user?.token) {
-            localStorage.setItem("accessToken", session.user.token);
-        }
-
-        const role = session?.user?.role;
-
-        if (role) {
-            router.push(role === "admin" ? "/dashboard" : "/simulation");
+            // Tunggu session ready
+            const session = await waitUntilSessionExists();
+            if (session?.user?.role) {
+                router.push(session.user.role === "admin" ? "/dashboard" : "/simulation");
+            } else {
+                setMessage("Gagal mengambil sesi pengguna.");
+                setType("error");
+                setOpen(true);
+            }
         } else {
-            setMessage("Failed to retrieve session.");
-            setType("error");
-            setOpen(true);
+            // Login via SSO dengan NextAuth provider "credentials-sso"
+            const res = await signIn("credentials-sso", {
+                redirect: false,
+                username: email, // bisa email atau NIK
+                password,
+            });
+
+            if (res?.error) {
+                setMessage(res.error);
+                setType("error");
+                setOpen(true);
+                setLoading(false);
+                return;
+            }
+
+            // Langsung redirect setelah login SSO sukses
+            router.push("/simulation");
         }
 
         setLoading(false);
     };
 
-
     return (
         <div className="flex min-h-screen w-full">
+            {/* <IntegrationNoticeDialog /> */}
+
             {/* LEFT */}
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
                 <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
@@ -130,41 +156,67 @@ export default function LoginForm() {
                         Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
 
-                    <TextField
-                        label="Email"
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        required
-                        fullWidth
-                        margin="normal"
-                        placeholder="Masukkan email"
-                    />
+                    {/* Toggle Login Method */}
+                    <div className="flex justify-center mb-5">
+                        <button
+                            type="button"
+                            onClick={() => setLoginMethod("sso")}
+                            className={`w-1/2 py-2 text-sm border rounded-l-md font-medium transition-all duration-200 ${loginMethod === "sso"
+                                    ? "bg-red-600 text-white border-red-600"
+                                    : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+                                }`}
+                        >
+                            Telkom SSO
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setLoginMethod("email")}
+                            className={`w-1/2 py-2 text-sm border rounded-r-md font-medium transition-all duration-200 ${loginMethod === "email"
+                                    ? "bg-red-600 text-white border-red-600"
+                                    : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+                                }`}
+                        >
+                            Email
+                        </button>
+                    </div>
 
-                    <TextField
-                        label="Kata Sandi"
-                        type={showPassword ? "text" : "password"}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        required
-                        fullWidth
-                        margin="normal"
-                        placeholder="Kata Sandi"
-                        InputProps={{
-                            endAdornment: (
-                                <InputAdornment position="end">
-                                    <IconButton
-                                        onClick={() => setShowPassword(!showPassword)}
-                                        edge="end"
-                                    >
-                                        {showPassword ? <VisibilityOff /> : <Visibility />}
-                                    </IconButton>
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
+                    {/* Input Fields */}
+                    <Fade in timeout={300}>
+                        <div className="space-y-4">
+                            <TextField
+                                label={loginMethod === "email" ? "Email" : "Email atau NIK"}
+                                type="text"
+                                value={email}
+                                onChange={(e) => setEmail(e.target.value)}
+                                required
+                                fullWidth
+                                margin="normal"
+                                placeholder={loginMethod === "email" ? "Enter email" : "Enter email or NIK"}
+                            />
 
-                    <div className="flex items-center justify-between text-sm mt-2 mb-6">
+                            <TextField
+                                label="Password"
+                                type={showPassword ? "text" : "password"}
+                                value={password}
+                                onChange={(e) => setPassword(e.target.value)}
+                                required
+                                fullWidth
+                                margin="normal"
+                                placeholder="Enter password"
+                                InputProps={{
+                                    endAdornment: (
+                                        <InputAdornment position="end">
+                                            <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
+                                                {showPassword ? <VisibilityOff /> : <Visibility />}
+                                            </IconButton>
+                                        </InputAdornment>
+                                    ),
+                                }}
+                            />
+                        </div>
+                    </Fade>
+
+                    <div className="flex items-center justify-between text-sm mt-4 mb-6">
                         <label className="flex items-center space-x-2">
                             <input
                                 type="checkbox"
@@ -174,13 +226,15 @@ export default function LoginForm() {
                             />
                             <span>Ingatkan Saya</span>
                         </label>
-                        <Link href="/forgot-password" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
+                        <Link href="/forgot-password" className="text-red-600 hover:underline">
+                            Lupa Kata Sandi?
+                        </Link>
                     </div>
 
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold"
+                        className="w-full h-12 bg-red-600 text-white text-sm rounded font-semibold hover:bg-red-700 transition-all duration-200"
                     >
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
@@ -192,9 +246,7 @@ export default function LoginForm() {
                         </Link>
                     </p>
 
-                    <p className="text-xs text-center text-gray-400 mt-8">
-                        © 2025 smarteye.id x marshall. All Rights Reserved.
-                    </p>
+                    <p className="text-xs text-center text-gray-400 mt-8">© 2025 smarteye.id x marshall. All Rights Reserved.</p>
                 </form>
             </div>
 
