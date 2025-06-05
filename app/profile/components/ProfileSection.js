@@ -135,7 +135,20 @@ export default function ProfileSection() {
                 <Grid item xs={12} md={6}>
                     <TextField label="Nama" value={profile.name} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
                     <TextField label="Email" value={profile.email} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+                    {/* Tampilkan NIK jika ada */}
+                    {profile.nik && (
+                        <TextField
+                            label="NIK"
+                            value={profile.nik}
+                            fullWidth
+                            disabled
+                            margin="dense"
+                            InputProps={{ readOnly: true }}
+                            sx={readonlyFieldStyle}
+                        />
+                    )}
                     <TextField label="Username" value={profile.username || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
+
                     <TextField label="Location" value={profile.location || '-'} fullWidth disabled margin="dense" InputProps={{ readOnly: true }} sx={readonlyFieldStyle} />
                     <TextField
                         label="Gender"

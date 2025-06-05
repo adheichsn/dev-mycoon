@@ -109,6 +109,15 @@ export default function UserManagementPage() {
                     ? "Non-Binary"
                     : params.value,
         },
+        {
+            field: "is_sso",
+            headerName: "SSO",
+            flex: 0.5,
+            renderCell: (params) =>
+                params.row.is_sso
+                    ? <span className="bg-blue-100 text-blue-800 text-xs px-2 py-1 rounded">SSO</span>
+                    : <span className="bg-gray-200 text-gray-600 text-xs px-2 py-1 rounded">Local</span>,
+        },
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },

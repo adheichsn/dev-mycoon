@@ -77,6 +77,12 @@ export default function FeedbackPage() {
                             </svg>
                             <p>Masukan Anda telah diterima,</p>
                             <p>Terima kasih telah membagikan Feedback Anda!</p>
+                            <button
+                                className="mt-6 bg-gray-200 hover:bg-gray-300 text-gray-700 px-6 py-2 rounded-md font-semibold transition-all"
+                                onClick={() => router.push("/")}
+                            >
+                                Kembali ke Home
+                            </button>
                         </div>
                     </div>
                 ) : (

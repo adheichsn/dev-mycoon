@@ -22,19 +22,22 @@ async function getUserFromToken(req) {
     }
 }
 
-// ✅ GET: Ambil profil user + nama divisi & witel
 export async function GET(req) {
     const user = await getUserFromToken(req);
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     try {
+        // -- Tambahkan logging --
+        console.log("GET /profile JWT User:", user);
+
         const [rows] = await db.query(`
             SELECT 
-                u.id, u.name, u.email, u.username, u.location, u.job_position, u.trex,
+                u.id, u.nik, u.name, u.email, u.username, u.location, u.job_position, u.trex,
                 u.gender,
                 u.profile_picture,
                 u.division_id, d.name AS division_name,
-                u.witel_id, w.name AS witel_name
+                u.witel_id, w.name AS witel_name,
+                u.is_sso
             FROM users u
             LEFT JOIN divisions d ON u.division_id = d.id
             LEFT JOIN witels w ON u.witel_id = w.id
@@ -45,26 +48,27 @@ export async function GET(req) {
             return NextResponse.json({ error: "User not found" }, { status: 404 });
         }
 
-        return NextResponse.json(rows[0]);
+        // -- Tambah flag is_sso ke response FE --
+        const data = rows[0];
+        data.is_sso = !!data.is_sso;
+
+        return NextResponse.json(data);
     } catch (error) {
         console.error("GET /profile error:", error);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
 
-// ✅ POST: Update profil user secara aman (hanya field valid & dikirim)
 export async function POST(req) {
     const user = await getUserFromToken(req);
     if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     try {
-        // ⛔ Cek apakah content-type adalah JSON
         const contentType = req.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
             return NextResponse.json({ error: "Invalid content type" }, { status: 400 });
         }
 
-        // ✅ Coba parse JSON
         let body;
         try {
             body = await req.json();
@@ -72,8 +76,15 @@ export async function POST(req) {
             return NextResponse.json({ error: "Invalid JSON format" }, { status: 400 });
         }
 
-        // ⛔ Validasi minimal input
-        if (!body.name?.trim() || !body.username?.trim()) {
+        // -- Ambil user dari DB, cek is_sso --
+        const [rows] = await db.query("SELECT * FROM users WHERE id = ?", [user.id]);
+        if (!rows.length) {
+            return NextResponse.json({ error: "User not found" }, { status: 404 });
+        }
+        const dbUser = rows[0];
+
+        // -- Untuk SSO, username boleh kosong saat pertama insert, tapi kalau update, username boleh wajib (atau kamu bisa custom rule) --
+        if (!body.name?.trim() || (!body.username?.trim() && !dbUser.is_sso)) {
             return NextResponse.json({ error: "Name and username are required" }, { status: 400 });
         }
 

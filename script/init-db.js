@@ -97,11 +97,13 @@ async function initializeDatabase() {
         await addColumn("username", "VARCHAR(100)");
         await addColumn("gender", "VARCHAR(20) DEFAULT 'none'");
         await addColumn("location", "VARCHAR(100)");
+        await addColumn("nik", "VARCHAR(100)");
         await addColumn("job_position", "VARCHAR(100)");
         await addColumn("trex", "TEXT");
         await addColumn("reset_token", "VARCHAR(255)");
         await addColumn("reset_token_expiry", "DATETIME");
         await addColumn("profile_picture", "VARCHAR(255)");
+        await addColumn("is_sso", "TINYINT(1) DEFAULT 0");
 
         // 6. Create 'feedback' table
         await connection.execute(`

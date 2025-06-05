@@ -276,8 +276,13 @@ export default function SettingSection() {
 
                 <Box mt={4} display="flex" justifyContent="space-between" flexWrap="wrap" gap={2}>
                     <Box display="flex" gap={2}>
-                        <Button variant="outlined" color="error" onClick={() => setOpenEmailModal(true)}>Ubah Email</Button>
-                        <Button variant="outlined" color="error" onClick={() => setOpenPasswordModal(true)}>Ubah Password</Button>
+                        <Button variant="outlined" color="error" onClick={() => setOpenEmailModal(true)} disabled={profile.is_sso}>Ubah Email</Button>
+                        <Button variant="outlined" color="error" onClick={() => setOpenPasswordModal(true)} disabled={profile.is_sso}>Ubah Password</Button>
+                        {profile.is_sso && (
+                            <Typography color="warning.main" mt={2} fontSize={13}>
+                                Pengguna SSO tidak bisa mengubah email atau password melalui aplikasi ini.
+                            </Typography>
+                        )}
                     </Box>
                     <Button variant="contained" color="error" sx={{ px: 4 }} onClick={handleSave} disabled={loadingSave}>
                         {loadingSave ? 'Menyimpan...' : 'Simpan Perubahan'}

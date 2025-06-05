@@ -70,9 +70,9 @@ export default function IntegrationNoticeDialog() {
                     login ke sistem kami.
                 </Typography>
                 <Typography gutterBottom>
-                    Bagi pengguna yang belum memiliki akun di <strong className="text-red-700">myDigiLearn</strong>, Anda tetap
-                    dapat login menggunakan akun yang biasa Anda gunakan atau mendaftar
-                    akun baru.
+                    Bagi pengguna yang belum memiliki akun di <strong className="text-red-700">myDigiLearn</strong> silahkan registrasi, Anda tetap
+                    dapat login menggunakan akun myDigiLearn atau apabila ingin membuat akun baru khusus untuk <strong className="text-red-700">Game-Based Learning</strong>, 
+                    silahkan daftar <Link href="/pages/register" target="_blank" className="text-blue-700 font-bold">disini.</Link>
                 </Typography>
 
                 <FormControlLabel
