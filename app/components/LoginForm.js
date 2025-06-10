@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signIn, getSession } from "next-auth/react";
+import { signIn } from "next-auth/react";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import TextField from "@mui/material/TextField";
@@ -15,137 +15,77 @@ import Image from "next/image";
 import IntegrationNoticeDialog from "./ui/IntegrationNoticeDialog";
 
 export default function LoginForm() {
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
     const [username, setUsername] = useState("");
+    const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
-    const [rememberMe, setRememberMe] = useState(false);
     const [loading, setLoading] = useState(false);
     const [message, setMessage] = useState("");
     const [type, setType] = useState("error");
     const [open, setOpen] = useState(false);
-    const [mode, setMode] = useState("email");
 
     const router = useRouter();
-
-    useEffect(() => {
-        const savedEmail = localStorage.getItem("rememberedEmail");
-        const remember = localStorage.getItem("rememberMe") === "true";
-        if (remember && savedEmail) {
-            setEmail(savedEmail);
-            setRememberMe(true);
-        }
-    }, []);
-
-    const waitUntilSessionExists = async (maxTries = 10, delay = 300) => {
-        for (let i = 0; i < maxTries; i++) {
-            const session = await getSession();
-            if (session?.user?.role) return session;
-            await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-        return null;
-    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         setLoading(true);
 
-        if (mode === "email") {
-            const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-            if (!isValidEmail) {
-                setMessage("Format email tidak valid.");
-                setType("error");
-                setOpen(true);
-                setLoading(false);
-                return;
-            }
+        if (!username || !password) {
+            setMessage("Username dan password wajib diisi");
+            setType("error");
+            setOpen(true);
+            setLoading(false);
+            return;
+        }
 
-            const res = await signIn("credentials", {
-                redirect: false,
-                email,
-                password,
+        try {
+            // POST ke /api/auth/sso-login
+            const res = await fetch("/api/auth/sso-login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    username,
+                    password,
+                }),
             });
 
-            if (res?.error) {
-                setMessage(res.error);
+            const data = await res.json();
+
+            if (!res.ok) {
+                setMessage(data.message || "Login SSO gagal");
                 setType("error");
                 setOpen(true);
                 setLoading(false);
                 return;
             }
 
-            const session = await waitUntilSessionExists();
-            if (session?.user?.token) {
-                localStorage.setItem("accessToken", session.user.token);
-            }
-            const role = session?.user?.role;
-            if (role) {
-                router.push(role === "admin" ? "/dashboard" : "/simulation");
-            } else {
-                setMessage("Gagal mengambil sesi.");
-                setType("error");
-                setOpen(true);
-            }
-        }
-        else { // mode SSO
-            if (!username || !password) {
-                setMessage("Username dan password wajib diisi");
-                setType("error");
-                setOpen(true);
-                setLoading(false);
-                return;
-            }
+            // Simpan token custom ke localStorage (buat Unity)
+            if (data.data && data.data.token) {
+                localStorage.setItem("accessToken", data.data.token);
 
-            try {
-                // POST ke /api/auth/sso-login
-                const res = await fetch("/api/auth/sso-login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        username,
-                        password,
-                    }),
+                // Inject session ke NextAuth via provider "sso"
+                await signIn("sso", {
+                    token: data.data.token,
+                    email: data.data.email,
+                    name: data.data.name,
+                    nik: data.data.nik,
+                    role: data.data.role || "user",
+                    redirect: false,
                 });
 
-                const data = await res.json();
-
-                if (!res.ok) {
-                    setMessage(data.message || "Login SSO gagal");
-                    setType("error");
-                    setOpen(true);
-                    setLoading(false);
-                    return;
-                }
-
-                // Simpan token custom ke localStorage (buat Unity)
-                if (data.data && data.data.token) {
-                    localStorage.setItem("accessToken", data.data.token);
-
-                    // Inject session ke NextAuth via provider "sso" agar getServerSession & middleware jalan
-                    await signIn("sso", {
-                        token: data.data.token, // <- PENTING! KIRIM JWT custom ke NextAuth
-                        email: data.data.email,
-                        name: data.data.name,
-                        nik: data.data.nik,
-                        role: data.data.role || "user",
-                        redirect: false, // manual redirect biar FE bisa kontrol
-                    });
-
-                    // Arahkan ke halaman
-                    router.push(data.data.role === "admin" ? "/dashboard" : "/simulation");
-                    return;
-                } else {
-                    setMessage("Login SSO sukses tapi tidak ada token.");
-                    setType("error");
-                    setOpen(true);
-                }
-            } catch (err) {
-                setMessage("Gagal login SSO: " + err.message);
+                // Arahkan ke halaman sesuai role
+                router.push(data.data.role === "admin" ? "/dashboard" : "/simulation");
+                return;
+            } else {
+                setMessage("Login SSO sukses tapi tidak ada token.");
                 setType("error");
                 setOpen(true);
-            } finally {
-                setLoading(false);
             }
+        } catch (err) {
+            setMessage("Gagal login SSO: " + err.message);
+            setType("error");
+            setOpen(true);
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -170,32 +110,38 @@ export default function LoginForm() {
                     <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Selamat Datang!</h2>
                     <p className="text-sm text-gray-500 text-center mb-6">Akses myCoon untuk meningkatkan skill consultative selling</p>
 
-                    <div className="flex justify-center mb-6 space-x-4">
-                        <button type="button" onClick={() => setMode("email")} className={`px-4 py-2 rounded ${mode === "email" ? "bg-red-600 text-white" : "bg-gray-200"}`}>Login Email</button>
-                        <button type="button" onClick={() => setMode("sso")} className={`px-4 py-2 rounded ${mode === "sso" ? "bg-red-600 text-white" : "bg-gray-200"}`}>Login SSO</button>
-                    </div>
+                    <TextField
+                        label="Email atau NIK"
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        required
+                        fullWidth
+                        margin="normal"
+                        placeholder="Masukkan Email atau NIK"
+                    />
 
-                    {mode === "email" ? (
-                        <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required fullWidth margin="normal" placeholder="Masukkan email" />
-                    ) : (
-                        <TextField label="Email atau NIK" type="text" value={username} onChange={(e) => setUsername(e.target.value)} required fullWidth margin="normal" placeholder="Masukkan Email atau NIK" />
-                    )}
+                    <TextField
+                        label="Kata Sandi"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        fullWidth
+                        margin="normal"
+                        placeholder="Kata Sandi"
+                        InputProps={{
+                            endAdornment: (
+                                <InputAdornment position="end">
+                                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
+                                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                                    </IconButton>
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
 
-                    <TextField label="Kata Sandi" type={showPassword ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} required fullWidth margin="normal" placeholder="Kata Sandi" InputProps={{
-                        endAdornment: (
-                            <InputAdornment position="end">
-                                <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
-                                    {showPassword ? <VisibilityOff /> : <Visibility />}
-                                </IconButton>
-                            </InputAdornment>
-                        ),
-                    }} />
-
-                    <div className="flex items-center justify-between text-sm mt-2 mb-6">
-                        <label className="flex items-center space-x-2">
-                            <input type="checkbox" className="form-checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
-                            <span>Ingatkan Saya</span>
-                        </label>
+                    <div className="flex items-center justify-end text-sm mt-2 mb-6">
                         <Link href="https://mydigilearn.id/auth/forgot-password" target="_blank" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
                     </div>
 
@@ -203,7 +149,9 @@ export default function LoginForm() {
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
 
-                    <p className="text-sm text-center text-gray-500 mt-6">Belum punya akun? <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">Buat Akun</Link></p>
+                    <p className="text-sm text-center text-gray-500 mt-6">
+                        Belum punya akun? <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">Buat Akun</Link>
+                    </p>
                     <p className="text-xs text-center text-gray-400 mt-8">© 2025 smarteye.id x marshall. All Rights Reserved.</p>
                 </form>
             </div>
