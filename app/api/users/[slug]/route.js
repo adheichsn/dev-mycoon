@@ -17,7 +17,7 @@ export async function GET() {
 }
 
 export async function PUT(req, props) {
-    const { slug } = props.params;
+    const { slug } = (await props.params);
     const id = slug;
 
     const session = await requireAdmin(req);
