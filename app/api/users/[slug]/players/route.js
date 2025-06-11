@@ -4,7 +4,6 @@ import { jwtVerify } from "jose";
 
 const SECRET = process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
 
-// 🔐 Resolve user ID dari slug (angka atau token)
 async function resolveUserId(slug) {
     if (/^\d+$/.test(slug)) return parseInt(slug, 10);
     try {
@@ -37,8 +36,10 @@ export async function POST(req, { params }) {
 
     const parseScore = val => isNaN(Number(val)) ? 0 : Number(val);
 
+    await db.beginTransaction();
+
     try {
-        // Simpan player
+        // Save player
         const [result] = await db.execute(`
             INSERT INTO players (
                 user_id, game_stage_progress, target_company_selected,
@@ -58,10 +59,9 @@ export async function POST(req, { params }) {
             parseScore(objectionAndClosingScore),
             scenarioData ? JSON.stringify(scenarioData) : null
         ]);
-
         const playerId = result.insertId;
 
-        // Simpan journals jika ada
+        // Save journals (batch)
         const journalInserts = journalDatas
             .filter(j => j?.gameStage && j?.content)
             .map(j => [playerId, j.gameStage, j.content]);
@@ -73,59 +73,84 @@ export async function POST(req, { params }) {
             `, [journalInserts]);
         }
 
-        // Simpan scenes dan detailnya jika ada
-        if (scenarioData?.sceneScenarioDataRoots?.length) {
-            for (const scene of scenarioData.sceneScenarioDataRoots) {
-                await db.execute(`
-                    INSERT IGNORE INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                `, [
-                    scene.sceneIdentity,
-                    scene.stage,
-                    scene.sceneProgress,
-                    scene.introductionStory,
-                    scene.knowledgeGain || null,
-                    scene.agentAIHint || null
-                ]);
+        // Prepare scene-related inserts
+        const sceneIdMap = new Map();
+        const dialogueBuffer = [];
+        const decisionBuffer = [];
+        const decisionOptionsBuffer = [];
 
-                const [idRow] = await db.execute(
-                    `SELECT id FROM scenes WHERE scene_identity = ?`,
+        for (const scene of scenarioData?.sceneScenarioDataRoots || []) {
+            await db.execute(`
+                INSERT IGNORE INTO scenes (
+                    scene_identity, stage, scene_progress, introduction_story,
+                    knowledge_gain, agent_ai_hint
+                ) VALUES (?, ?, ?, ?, ?, ?)
+            `, [
+                scene.sceneIdentity,
+                scene.stage,
+                scene.sceneProgress,
+                scene.introductionStory,
+                scene.knowledgeGain || null,
+                scene.agentAIHint || null
+            ]);
+
+            let sceneId = sceneIdMap.get(scene.sceneIdentity);
+            if (!sceneId) {
+                const [[sceneRow]] = await db.query(
+                    `SELECT id FROM scenes WHERE scene_identity = ? LIMIT 1`,
                     [scene.sceneIdentity]
                 );
-                const sceneId = idRow[0]?.id;
+                sceneId = sceneRow?.id;
                 if (!sceneId) continue;
+                sceneIdMap.set(scene.sceneIdentity, sceneId);
+            }
 
-                for (const d of scene.dialogueData || []) {
-                    await db.execute(`
-                        INSERT INTO dialogues (scene_id, speaker_name, narration_text)
-                        VALUES (?, ?, ?)
-                    `, [sceneId, d.speakerName, d.narationText]);
-                }
+            for (const d of scene.dialogueData || []) {
+                dialogueBuffer.push([sceneId, d.speakerName, d.narationText]);
+            }
 
-                if (scene.decisionData) {
-                    const [dResult] = await db.execute(`
-                        INSERT INTO decisions (scene_id, question)
-                        VALUES (?, ?)
-                    `, [sceneId, scene.decisionData.question]);
-
-                    const decisionId = dResult.insertId;
-
-                    for (const o of scene.decisionData.optionDatas || []) {
-                        await db.execute(`
-                            INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
-                            VALUES (?, ?, ?, ?)
-                        `, [
-                            decisionId,
-                            o.optionText,
-                            o.score,
-                            o.nextSceneIdentity
-                        ]);
-                    }
-                }
+            if (scene.decisionData) {
+                decisionBuffer.push({
+                    sceneId,
+                    question: scene.decisionData.question,
+                    options: scene.decisionData.optionDatas || []
+                });
             }
         }
 
-        // Evaluasi multi badge dari 5 score utama
+        if (dialogueBuffer.length) {
+            await db.query(`
+                INSERT INTO dialogues (scene_id, speaker_name, narration_text)
+                VALUES ?
+            `, [dialogueBuffer]);
+        }
+
+        for (const decision of decisionBuffer) {
+            const [dResult] = await db.execute(`
+                INSERT INTO decisions (scene_id, question)
+                VALUES (?, ?)
+            `, [decision.sceneId, decision.question]);
+            const decisionId = dResult.insertId;
+
+            for (const o of decision.options) {
+                decisionOptionsBuffer.push([
+                    decisionId,
+                    o.optionText,
+                    o.score,
+                    o.nextSceneIdentity
+                ]);
+            }
+        }
+
+        if (decisionOptionsBuffer.length) {
+            await db.query(`
+                INSERT INTO decision_options (
+                    decision_id, option_text, score, next_scene_identity
+                ) VALUES ?
+            `, [decisionOptionsBuffer]);
+        }
+
+        // Badge Evaluation
         const scores = [
             parseScore(prospectingAndProfilingScore),
             parseScore(rapportScore),
@@ -135,7 +160,6 @@ export async function POST(req, { params }) {
         ];
 
         let gold = 0, silver = 0, bronze = 0;
-
         for (const score of scores) {
             if (score >= 16) gold++;
             else if (score >= 12) silver++;
@@ -143,33 +167,26 @@ export async function POST(req, { params }) {
         }
 
         const badgesToAssign = new Set();
-
-        // 1. Consultative Master → semua gold
         if (gold === 5) {
             badgesToAssign.add("Consultative Master");
             badgesToAssign.add("Strategic Challenger");
             badgesToAssign.add("Engaged Collaborator");
             badgesToAssign.add("Learning Advocate");
-        }
-        // 2. Strategic Challenger → gold 3-4
-        else if (gold >= 3) {
+        } else if (gold >= 3) {
             badgesToAssign.add("Strategic Challenger");
             badgesToAssign.add("Engaged Collaborator");
             badgesToAssign.add("Learning Advocate");
-        }
-        // 3. Engaged → gold 2
-        else if (gold === 2) {
+        } else if (gold === 2) {
             badgesToAssign.add("Engaged Collaborator");
             badgesToAssign.add("Learning Advocate");
-        }
-        // 4. Learning Advocate → bronze semua
-        else if (gold === 0 && silver === 0 && bronze === 5) {
+        } else if (gold === 0 && silver === 0 && bronze === 5) {
             badgesToAssign.add("Learning Advocate");
         }
 
-        // 🔄 Simpan ke database
         for (const label of badgesToAssign) {
-            const [[badge]] = await db.query(`SELECT id FROM badges WHERE label = ?`, [label]);
+            const [[badge]] = await db.query(
+                `SELECT id FROM badges WHERE label = ?`, [label]
+            );
 
             if (badge) {
                 const [existing] = await db.query(
@@ -178,13 +195,15 @@ export async function POST(req, { params }) {
                 );
 
                 if (existing.length === 0) {
-                    await db.query(
-                        `INSERT INTO user_badges (user_id, badge_id) VALUES (?, ?)`,
-                        [userId, badge.id]
-                    );
+                    await db.query(`
+                        INSERT INTO user_badges (user_id, badge_id)
+                        VALUES (?, ?)
+                    `, [userId, badge.id]);
                 }
             }
         }
+
+        await db.commit();
 
         return NextResponse.json({
             message: "Player created successfully",
@@ -193,6 +212,7 @@ export async function POST(req, { params }) {
         }, { status: 201 });
 
     } catch (err) {
+        await db.rollback();
         return NextResponse.json({
             error: "Failed to create player",
             detail: err.message
