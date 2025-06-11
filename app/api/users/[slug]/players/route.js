@@ -14,7 +14,8 @@ async function resolveUserId(slug) {
     }
 }
 
-export async function POST(req, { params }) {
+export async function POST(req, context) {
+    const { params } = context;
     const userId = await resolveUserId(params.slug);
     if (!userId) {
         return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -36,11 +37,12 @@ export async function POST(req, { params }) {
 
     const parseScore = val => isNaN(Number(val)) ? 0 : Number(val);
 
-    await db.beginTransaction();
+    const connection = await db.getConnection();
 
     try {
-        // Save player
-        const [result] = await db.execute(`
+        await connection.beginTransaction();
+
+        const [result] = await connection.execute(`
             INSERT INTO players (
                 user_id, game_stage_progress, target_company_selected,
                 ivca_company_result, prospecting_and_profiling_score,
@@ -59,28 +61,28 @@ export async function POST(req, { params }) {
             parseScore(objectionAndClosingScore),
             scenarioData ? JSON.stringify(scenarioData) : null
         ]);
+
         const playerId = result.insertId;
 
-        // Save journals (batch)
+        // Save journals
         const journalInserts = journalDatas
             .filter(j => j?.gameStage && j?.content)
             .map(j => [playerId, j.gameStage, j.content]);
 
         if (journalInserts.length) {
-            await db.query(`
+            await connection.query(`
                 INSERT INTO player_journals (player_id, game_stage, content)
                 VALUES ?
             `, [journalInserts]);
         }
 
-        // Prepare scene-related inserts
         const sceneIdMap = new Map();
         const dialogueBuffer = [];
         const decisionBuffer = [];
         const decisionOptionsBuffer = [];
 
         for (const scene of scenarioData?.sceneScenarioDataRoots || []) {
-            await db.execute(`
+            await connection.execute(`
                 INSERT IGNORE INTO scenes (
                     scene_identity, stage, scene_progress, introduction_story,
                     knowledge_gain, agent_ai_hint
@@ -96,7 +98,7 @@ export async function POST(req, { params }) {
 
             let sceneId = sceneIdMap.get(scene.sceneIdentity);
             if (!sceneId) {
-                const [[sceneRow]] = await db.query(
+                const [[sceneRow]] = await connection.query(
                     `SELECT id FROM scenes WHERE scene_identity = ? LIMIT 1`,
                     [scene.sceneIdentity]
                 );
@@ -119,17 +121,18 @@ export async function POST(req, { params }) {
         }
 
         if (dialogueBuffer.length) {
-            await db.query(`
+            await connection.query(`
                 INSERT INTO dialogues (scene_id, speaker_name, narration_text)
                 VALUES ?
             `, [dialogueBuffer]);
         }
 
         for (const decision of decisionBuffer) {
-            const [dResult] = await db.execute(`
+            const [dResult] = await connection.execute(`
                 INSERT INTO decisions (scene_id, question)
                 VALUES (?, ?)
             `, [decision.sceneId, decision.question]);
+
             const decisionId = dResult.insertId;
 
             for (const o of decision.options) {
@@ -143,14 +146,14 @@ export async function POST(req, { params }) {
         }
 
         if (decisionOptionsBuffer.length) {
-            await db.query(`
+            await connection.query(`
                 INSERT INTO decision_options (
                     decision_id, option_text, score, next_scene_identity
                 ) VALUES ?
             `, [decisionOptionsBuffer]);
         }
 
-        // Badge Evaluation
+        // Badge evaluation
         const scores = [
             parseScore(prospectingAndProfilingScore),
             parseScore(rapportScore),
@@ -184,18 +187,18 @@ export async function POST(req, { params }) {
         }
 
         for (const label of badgesToAssign) {
-            const [[badge]] = await db.query(
+            const [[badge]] = await connection.query(
                 `SELECT id FROM badges WHERE label = ?`, [label]
             );
 
             if (badge) {
-                const [existing] = await db.query(
+                const [existing] = await connection.query(
                     `SELECT id FROM user_badges WHERE user_id = ? AND badge_id = ?`,
                     [userId, badge.id]
                 );
 
                 if (existing.length === 0) {
-                    await db.query(`
+                    await connection.query(`
                         INSERT INTO user_badges (user_id, badge_id)
                         VALUES (?, ?)
                     `, [userId, badge.id]);
@@ -203,8 +206,7 @@ export async function POST(req, { params }) {
             }
         }
 
-        await db.commit();
-
+        await connection.commit();
         return NextResponse.json({
             message: "Player created successfully",
             playerId,
@@ -212,10 +214,13 @@ export async function POST(req, { params }) {
         }, { status: 201 });
 
     } catch (err) {
-        await db.rollback();
+        await connection.rollback();
+        console.error("🔥 Error saat simpan player:", err);
         return NextResponse.json({
             error: "Failed to create player",
             detail: err.message
         }, { status: 500 });
+    } finally {
+        connection.release();
     }
 }
