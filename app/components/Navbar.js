@@ -45,7 +45,7 @@ export default function Navbar() {
                 {/* Logo */}
                 <Link href="/" className="flex items-center space-x-3">
                     <Image
-                        src="/image/mycoon-logo.png"
+                        src="/logo/Mycoon.png"
                         width={130}
                         height={130}
                         alt="myCoon Logo"

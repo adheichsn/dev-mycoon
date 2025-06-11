@@ -103,7 +103,7 @@ export default function LoginForm() {
                 <form onSubmit={handleSubmit} className="relative z-10 w-full max-w-sm">
                     <div className="flex justify-center mb-6">
                         <Link href="/">
-                            <Image src="/image/corpu.png" alt="Logo" width={300} height={100} />
+                            <Image src="/logo/Mycoon.png" alt="Logo" width={300} height={100} />
                         </Link>
                     </div>
 
