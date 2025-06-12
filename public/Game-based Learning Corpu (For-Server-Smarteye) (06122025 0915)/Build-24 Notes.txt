@@ -30,3 +30,22 @@
 
 1. update: asset character (Assistant, Player Cowo, Player Cewe)
 2. update: edit nama narator jadi mycoon di visual novel
+
+
+==> Version 1.1.1 (Build 23 - 06022025 2315) <==
+
+1. env: target api for mdl server 
+
+
+==> Version 1.2.1 (Build 24 - 06122025 0915) <==
+
+1. bug: tombol back to stage-map di scene visual novel
+2. bug: audio btn open panel di scene stage-map
+3. bug: Popup detail di bagian probing, rapport kebalik sama raport di scene stage-map
+4. update: introduction penjelasan game
+5. update: ivca section
+6. bug: player title final result
+7. Add: popup confirmation back to stage-map from ivca company selection panel
+8. update: loading process at restart player progress 
+9. update: loading process at get ivca company list function	
+10. env: target api for smarteye server 
