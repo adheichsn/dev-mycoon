@@ -10,9 +10,8 @@ variables:
 
 build:
   stage: build
-  environment: dev
-  # only:
-  #   - development
+  only:
+    - development
   before_script:
     - cp $ENV .env
   script:
@@ -23,8 +22,8 @@ build:
 
 deploy:
   stage: deploy
-  # only:
-  #   - development
+  only:
+    - development
   script:
     - docker service update --image $IMAGE_NAME smarteye_web
   tags:
