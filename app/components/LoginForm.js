@@ -13,6 +13,7 @@ import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import Link from "next/link";
 import Image from "next/image";
 import IntegrationNoticeDialog from "./ui/IntegrationNoticeDialog";
+import { signIn, getSession } from "next-auth/react";
 
 export default function LoginForm() {
     const [username, setUsername] = useState("");
@@ -25,69 +26,71 @@ export default function LoginForm() {
 
     const router = useRouter();
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setLoading(true);
+const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
 
-        if (!username || !password) {
-            setMessage("Username dan password wajib diisi");
+    if (!username || !password) {
+        setMessage("Username dan password wajib diisi");
+        setType("error");
+        setOpen(true);
+        setLoading(false);
+        return;
+    }
+
+    try {
+        const res = await fetch("/api/auth/sso-login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            setMessage(data.message || "Login SSO gagal");
             setType("error");
             setOpen(true);
-            setLoading(false);
             return;
         }
 
-        try {
-            // POST ke /api/auth/sso-login
-            const res = await fetch("/api/auth/sso-login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    username,
-                    password,
-                }),
-            });
+        const { token, email, name, nik, role = "user" } = data.data || {};
 
-            const data = await res.json();
-
-            if (!res.ok) {
-                setMessage(data.message || "Login SSO gagal");
-                setType("error");
-                setOpen(true);
-                setLoading(false);
-                return;
-            }
-
-            // Simpan token custom ke localStorage (buat Unity)
-            if (data.data && data.data.token) {
-                localStorage.setItem("accessToken", data.data.token);
-
-                // Inject session ke NextAuth via provider "sso"
-                await signIn("sso", {
-                    token: data.data.token,
-                    email: data.data.email,
-                    name: data.data.name,
-                    nik: data.data.nik,
-                    role: data.data.role || "user",
-                    redirect: false,
-                });
-
-                // Arahkan ke halaman sesuai role
-                router.push(data.data.role === "admin" ? "/dashboard" : "/simulation");
-                return;
-            } else {
-                setMessage("Login SSO sukses tapi tidak ada token.");
-                setType("error");
-                setOpen(true);
-            }
-        } catch (err) {
-            setMessage("Gagal login SSO: " + err.message);
+        if (!token) {
+            setMessage("Login SSO sukses tapi tidak ada token.");
             setType("error");
             setOpen(true);
-        } finally {
-            setLoading(false);
+            return;
         }
-    };
+
+        localStorage.setItem("accessToken", token);
+
+        await signIn("sso", {
+            token,
+            email,
+            name,
+            nik,
+            role,
+            redirect: false,
+        });
+
+        const session = await getSession();
+        if (!session?.user) {
+            setMessage("Login berhasil tapi session belum aktif");
+            setType("error");
+            setOpen(true);
+            return;
+        }
+
+        router.push(role === "admin" ? "/dashboard" : "/simulation");
+    } catch (err) {
+        setMessage("Gagal login SSO: " + err.message);
+        setType("error");
+        setOpen(true);
+    } finally {
+        setLoading(false);
+    }
+};
 
     return (
         <div className="flex min-h-screen w-full">

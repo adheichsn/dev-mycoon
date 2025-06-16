@@ -12,7 +12,7 @@ export default async function SimulationPages() {
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
             <iframe
-                src="/Game-based Learning Corpu (For-Server-Smarteye) (06122025 0915)/index.html"
+                src="/Game-based Learning Corpu (For-Server-MDL) (06162025 1410)/index.html"
                 className="absolute top-0 left-0 w-full h-full border-none"
                 allow="fullscreen"
                 title="Unity WebGL Fullscreen"
