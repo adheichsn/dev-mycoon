@@ -254,6 +254,9 @@ async function initializeDatabase() {
         }
 
         console.log("✅ Inisialisasi database selesai.");
+        
+        // Exit process successfully after init finishes
+        process.exit(0);
     } catch (error) {
         console.error("❌ Gagal inisialisasi database:", error);
     } finally {
