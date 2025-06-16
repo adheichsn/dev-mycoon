@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, getSession } from "next-auth/react";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import TextField from "@mui/material/TextField";
@@ -13,7 +13,6 @@ import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import Link from "next/link";
 import Image from "next/image";
 import IntegrationNoticeDialog from "./ui/IntegrationNoticeDialog";
-import { signIn, getSession } from "next-auth/react";
 
 export default function LoginForm() {
     const [username, setUsername] = useState("");
