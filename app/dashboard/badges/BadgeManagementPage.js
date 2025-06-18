@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
     Button,
     IconButton,
@@ -15,25 +15,40 @@ import {
     DialogActions,
     Tooltip,
     Box,
+    Snackbar,
+    Alert,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
+import EditIcon from "@mui/icons-material/Edit";
 import Image from "next/image";
 
 export default function BadgeManagementPage() {
     const [badges, setBadges] = useState([]);
     const [selectedBadge, setSelectedBadge] = useState(null);
     const [openCreate, setOpenCreate] = useState(false);
+    const [openEdit, setOpenEdit] = useState(false);
+    const [openConfirm, setOpenConfirm] = useState(false);
     const [newBadge, setNewBadge] = useState({
         label: "",
         description: "",
         image_url: "",
     });
-    const [openConfirm, setOpenConfirm] = useState(false);
+    const [editBadge, setEditBadge] = useState(null);
     const [badgeToDelete, setBadgeToDelete] = useState(null);
     const [loading, setLoading] = useState(false);
 
-    const fetchBadges = async () => {
+    const [snackbar, setSnackbar] = useState({
+        open: false,
+        message: "",
+        severity: "info",
+    });
+
+    const showSnackbar = (message, severity = "info") => {
+        setSnackbar({ open: true, message, severity });
+    };
+
+    const fetchBadges = useCallback(async () => {
         setLoading(true);
         try {
             const res = await fetch("/api/badges");
@@ -41,14 +56,15 @@ export default function BadgeManagementPage() {
             if (Array.isArray(data)) setBadges(data);
         } catch (err) {
             console.error("Gagal fetch badges", err);
+            showSnackbar("Gagal memuat badges", "error");
         } finally {
             setLoading(false);
         }
-    };
+    }, []);
 
     useEffect(() => {
         fetchBadges();
-    }, []);
+    }, [fetchBadges]);
 
     const handleCreate = async () => {
         const res = await fetch("/api/badges/create", {
@@ -61,9 +77,10 @@ export default function BadgeManagementPage() {
             setOpenCreate(false);
             setNewBadge({ label: "", description: "", image_url: "" });
             fetchBadges();
+            showSnackbar("Badge berhasil ditambahkan", "success");
         } else {
             const err = await res.json();
-            alert("❌ Gagal tambah badge: " + err.error);
+            showSnackbar("Gagal tambah badge: " + err.error, "error");
         }
     };
 
@@ -79,11 +96,30 @@ export default function BadgeManagementPage() {
         });
         if (res.ok) {
             fetchBadges();
+            showSnackbar("Badge berhasil dihapus", "success");
         } else {
-            alert("❌ Gagal hapus badge.");
+            showSnackbar("Gagal hapus badge.", "error");
         }
         setOpenConfirm(false);
         setBadgeToDelete(null);
+    };
+
+    const handleEditSave = async () => {
+        const res = await fetch(`/api/badges/${editBadge.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(editBadge),
+        });
+
+        if (res.ok) {
+            setOpenEdit(false);
+            setEditBadge(null);
+            fetchBadges();
+            showSnackbar("Badge berhasil diperbarui", "success");
+        } else {
+            const err = await res.json();
+            showSnackbar("Gagal update badge: " + err.error, "error");
+        }
     };
 
     return (
@@ -95,7 +131,6 @@ export default function BadgeManagementPage() {
                 </Button>
             </div>
 
-            {/* ✅ Loading Indicator */}
             {loading ? (
                 <div className="flex justify-center items-center h-64">
                     <Image
@@ -119,10 +154,7 @@ export default function BadgeManagementPage() {
                                         alt={badge.label}
                                         className="w-20 h-20 object-cover rounded mb-2"
                                     />
-                                    <Typography
-                                        variant="subtitle1"
-                                        className="font-semibold font-sans"
-                                    >
+                                    <Typography variant="subtitle1" className="font-semibold font-sans">
                                         {badge.label}
                                     </Typography>
                                     <Typography
@@ -146,6 +178,17 @@ export default function BadgeManagementPage() {
                                             onClick={() => setSelectedBadge(badge)}
                                         >
                                             <AddIcon />
+                                        </IconButton>
+                                    </Tooltip>
+                                    <Tooltip title="Edit badge">
+                                        <IconButton
+                                            color="secondary"
+                                            onClick={() => {
+                                                setEditBadge(badge);
+                                                setOpenEdit(true);
+                                            }}
+                                        >
+                                            <EditIcon />
                                         </IconButton>
                                     </Tooltip>
                                     <Tooltip title="Delete badge">
@@ -173,7 +216,6 @@ export default function BadgeManagementPage() {
                         margin="normal"
                         value={newBadge.label}
                         onChange={(e) => setNewBadge({ ...newBadge, label: e.target.value })}
-                        required
                     />
                     <TextField
                         label="Description"
@@ -192,9 +234,39 @@ export default function BadgeManagementPage() {
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={() => setOpenCreate(false)}>Cancel</Button>
-                    <Button onClick={handleCreate} variant="contained">
-                        Save
-                    </Button>
+                    <Button onClick={handleCreate} variant="contained">Save</Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Edit Badge Modal */}
+            <Dialog open={openEdit} onClose={() => setOpenEdit(false)} maxWidth="sm" fullWidth>
+                <DialogTitle>Edit Badge</DialogTitle>
+                <DialogContent dividers>
+                    <TextField
+                        label="Label"
+                        fullWidth
+                        margin="normal"
+                        value={editBadge?.label || ""}
+                        onChange={(e) => setEditBadge({ ...editBadge, label: e.target.value })}
+                    />
+                    <TextField
+                        label="Description"
+                        fullWidth
+                        margin="normal"
+                        value={editBadge?.description || ""}
+                        onChange={(e) => setEditBadge({ ...editBadge, description: e.target.value })}
+                    />
+                    <TextField
+                        label="Image URL"
+                        fullWidth
+                        margin="normal"
+                        value={editBadge?.image_url || ""}
+                        onChange={(e) => setEditBadge({ ...editBadge, image_url: e.target.value })}
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setOpenEdit(false)}>Cancel</Button>
+                    <Button onClick={handleEditSave} variant="contained">Save Changes</Button>
                 </DialogActions>
             </Dialog>
 
@@ -212,10 +284,27 @@ export default function BadgeManagementPage() {
                     </Button>
                 </DialogActions>
             </Dialog>
-                    {/* Credit Footer */}
-        <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
-            <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
-        </div>
+
+            {/* Snackbar */}
+            <Snackbar
+                open={snackbar.open}
+                autoHideDuration={4000}
+                onClose={() => setSnackbar({ ...snackbar, open: false })}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+            >
+                <Alert
+                    onClose={() => setSnackbar({ ...snackbar, open: false })}
+                    severity={snackbar.severity}
+                    sx={{ width: "100%" }}
+                >
+                    {snackbar.message}
+                </Alert>
+            </Snackbar>
+
+            {/* Credit Footer */}
+            <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
+                <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
+            </div>
         </div>
     );
 }
