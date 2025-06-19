@@ -18,6 +18,7 @@ import {
     FormControl,
     TextField,
     Chip,
+    Button,
 } from "@mui/material";
 import StarIcon from "@mui/icons-material/Star";
 import { getSession } from "next-auth/react";
@@ -38,9 +39,8 @@ export default function FeedbacksPage() {
             const token = session?.user?.token;
             const role = session?.user?.role;
 
-            // Proteksi client-side: hanya admin
             if (role !== "admin") {
-                router.push("/"); // redirect user biasa
+                router.push("/");
                 return;
             }
 
@@ -91,6 +91,42 @@ export default function FeedbacksPage() {
         return `${Math.round((count / total) * 100)}%`;
     };
 
+    const handleExportCSV = () => {
+        const headers = ["No", "Name", "Email", "Message", "Rating", "Created At"];
+        const rows = filtered.map((f, index) => [
+            index + 1,
+            f.name,
+            f.email,
+            f.message.replace(/(\r\n|\n|\r)/gm, " "),
+            f.rating,
+            new Date(f.created_at).toLocaleString("id-ID", {
+                day: "2-digit",
+                month: "2-digit",
+                year: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+            }),
+        ]);
+
+        const csvContent = [
+            headers.join(";"),
+            ...rows.map((row) =>
+                row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")
+            ),
+        ].join("\n");
+
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", `feedbacks_${Date.now()}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
     const ratingLabels = ["Poor", "Fair", "Average", "Good", "Excellent"];
     const ratingColors = ["#fdecea", "#fff4e5", "#fffbe6", "#e8f5e9", "#e0f2f1"];
 
@@ -126,7 +162,7 @@ export default function FeedbacksPage() {
                 ))}
             </Grid>
 
-            {/* Filter */}
+            {/* Filter dan Export */}
             <Box className="flex flex-wrap items-center gap-4 mb-4">
                 <FormControl size="small" sx={{ minWidth: 120 }}>
                     <InputLabel>Rating</InputLabel>
@@ -161,6 +197,10 @@ export default function FeedbacksPage() {
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
                 />
+
+                <Button variant="contained" onClick={handleExportCSV}>
+                    Export CSV
+                </Button>
             </Box>
 
             {/* Tabel Feedback */}
@@ -195,10 +235,12 @@ export default function FeedbacksPage() {
                 </TableContainer>
 
                 {filtered.length === 0 && (
-                    <Typography className="text-center py-4 text-gray-500">No feedback found.</Typography>
+                    <Typography className="text-center py-4 text-gray-500">
+                        No feedback found.
+                    </Typography>
                 )}
             </Paper>
-            
+
             {/* Credit Footer */}
             <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
                 <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
