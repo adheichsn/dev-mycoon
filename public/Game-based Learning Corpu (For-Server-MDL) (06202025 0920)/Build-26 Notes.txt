@@ -62,3 +62,12 @@
 1. fix: bug character anchor
 2. update: feedback game-over content
 3. env: target api for MDL (https://game-based-learning.mydigilearn.id/) server 
+
+-------------------------------------------------------------------------------------------------
+
+=====> Version 1.2.3 (Build 26 - 06202025 0920) <==
+
+1. update: popup objection and closing
+2. full-size for chrome MacBook
+3. update: function write character "MYCOON" name
+4. env: target api for MDL (https://game-based-learning.mydigilearn.id/) server 

@@ -75,11 +75,18 @@ export default function LoginEmailForm() {
         if (session?.user?.token) {
             localStorage.setItem("accessToken", session.user.token);
         }
+
         const role = session?.user?.role;
+
         if (role) {
-            router.push(role === "admin" ? "/dashboard" : "/simulation");
+            setMessage("Login berhasil. Mengarahkan...");
+            setType("success");
+            setOpen(true);
+            setTimeout(() => {
+                router.push(role === "admin" ? "/dashboard" : "/simulation");
+            }, 1000);
         } else {
-            setMessage("Gagal mengambil sesi.");
+            setMessage("Login berhasil tapi role tidak ditemukan.");
             setType("error");
             setOpen(true);
         }
@@ -156,7 +163,7 @@ export default function LoginEmailForm() {
                             />
                             <span>Ingatkan Saya</span>
                         </label>
-                        <Link href="https://mydigilearn.id/auth/forgot-password" target="_blank" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
+                        <Link href="/forgot-password" target="_blank" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
                     </div>
 
                     <button type="submit" disabled={loading} className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold">
@@ -164,7 +171,7 @@ export default function LoginEmailForm() {
                     </button>
 
                     <p className="text-sm text-center text-gray-500 mt-6">
-                        Belum punya akun? <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">Buat Akun</Link>
+                        Belum punya akun? <Link href="/pages/register" className="text-red-600 font-medium hover:underline">Buat Akun</Link>
                     </p>
                     <p className="text-xs text-center text-gray-400 mt-8">© 2025 smarteye.id x marshall. All Rights Reserved.</p>
                 </form>

@@ -25,78 +25,105 @@ export default function LoginForm() {
 
     const router = useRouter();
 
-const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+    // Helper untuk menunggu session aktif
+    const waitForSession = async (maxTries = 10, interval = 300) => {
+        for (let i = 0; i < maxTries; i++) {
+            const session = await getSession();
+            if (session?.user) return session;
+            await new Promise((resolve) => setTimeout(resolve, interval));
+        }
+        return null;
+    };
 
-    if (!username || !password) {
-        setMessage("Username dan password wajib diisi");
-        setType("error");
-        setOpen(true);
-        setLoading(false);
-        return;
-    }
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
 
-    try {
-        const res = await fetch("/api/auth/sso-login", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ username, password }),
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-            setMessage(data.message || "Login SSO gagal");
+        if (!username || !password) {
+            setMessage("Username dan password wajib diisi");
             setType("error");
             setOpen(true);
+            setLoading(false);
             return;
         }
 
-        const { token, email, name, nik, role = "user" } = data.data || {};
+        try {
+            const res = await fetch("/api/auth/sso-login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password }),
+            });
 
-        if (!token) {
-            setMessage("Login SSO sukses tapi tidak ada token.");
+            const data = await res.json();
+
+            if (!res.ok) {
+                setMessage(data.message || "Login SSO gagal");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            const { token, email, name, nik, role = "user" } = data.data || {};
+
+            if (!token) {
+                setMessage("Login SSO sukses tapi tidak ada token.");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            // Simpan token ke localStorage
+            localStorage.setItem("accessToken", token);
+
+            // Login ke NextAuth
+            await signIn("sso", {
+                token,
+                email,
+                name,
+                nik,
+                role,
+                redirect: false,
+            });
+
+            // Tunggu session aktif
+            const session = await waitForSession();
+            if (!session?.user) {
+                setMessage("Login berhasil tapi session belum aktif");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            // Tampilkan success snackbar dan delay redirect agar snackbar sempat tampil
+            setMessage("Login berhasil. Mengarahkan...");
+            setType("success");
+            setOpen(true);
+
+            setTimeout(() => {
+                router.push(role === "admin" ? "/dashboard" : "/simulation");
+            }, 1000);
+        } catch (err) {
+            setMessage("Gagal login SSO: " + err.message);
             setType("error");
             setOpen(true);
-            return;
+        } finally {
+            setLoading(false);
         }
-
-        localStorage.setItem("accessToken", token);
-
-        await signIn("sso", {
-            token,
-            email,
-            name,
-            nik,
-            role,
-            redirect: false,
-        });
-
-        const session = await getSession();
-        if (!session?.user) {
-            setMessage("Login berhasil tapi session belum aktif");
-            setType("error");
-            setOpen(true);
-            return;
-        }
-
-        router.push(role === "admin" ? "/dashboard" : "/simulation");
-    } catch (err) {
-        setMessage("Gagal login SSO: " + err.message);
-        setType("error");
-        setOpen(true);
-    } finally {
-        setLoading(false);
-    }
-};
+    };
 
     return (
         <div className="flex min-h-screen w-full">
             <IntegrationNoticeDialog />
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
                 <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
-                <Snackbar open={open} autoHideDuration={4000} onClose={() => setOpen(false)} anchorOrigin={{ vertical: "top", horizontal: "center" }}>
+
+                {/* Snackbar di paling atas */}
+                <Snackbar
+                    open={open}
+                    autoHideDuration={4000}
+                    onClose={() => setOpen(false)}
+                    anchorOrigin={{ vertical: "top", horizontal: "center" }}
+                >
                     <Alert onClose={() => setOpen(false)} severity={type} sx={{ width: "100%" }}>
                         {message}
                     </Alert>
@@ -110,7 +137,9 @@ const handleSubmit = async (e) => {
                     </div>
 
                     <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Selamat Datang!</h2>
-                    <p className="text-sm text-gray-500 text-center mb-6">Akses myCoon untuk meningkatkan skill consultative selling</p>
+                    <p className="text-sm text-gray-500 text-center mb-6">
+                        Akses myCoon untuk meningkatkan skill consultative selling
+                    </p>
 
                     <TextField
                         label="Email atau NIK"
@@ -144,17 +173,29 @@ const handleSubmit = async (e) => {
                     />
 
                     <div className="flex items-center justify-end text-sm mt-2 mb-6">
-                        <Link href="https://mydigilearn.id/auth/forgot-password" target="_blank" className="text-red-600 hover:underline">Lupa Kata Sandi?</Link>
+                        <Link href="https://mydigilearn.id/auth/forgot-password" target="_blank" className="text-red-600 hover:underline">
+                            Lupa Kata Sandi?
+                        </Link>
                     </div>
 
-                    <button type="submit" disabled={loading} className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold">
+                    <button
+                        type="submit"
+                        disabled={loading}
+                        className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold"
+                    >
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
 
                     <p className="text-sm text-center text-gray-500 mt-6">
-                        Belum punya akun? <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">Buat Akun</Link>
+                        Belum punya akun?{" "}
+                        <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">
+                            Buat Akun
+                        </Link>
                     </p>
-                    <p className="text-xs text-center text-gray-400 mt-8">© 2025 smarteye.id x marshall. All Rights Reserved.</p>
+
+                    <p className="text-xs text-center text-gray-400 mt-8">
+                        © 2025 smarteye.id x marshall. All Rights Reserved.
+                    </p>
                 </form>
             </div>
 
