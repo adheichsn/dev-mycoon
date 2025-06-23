@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { signIn, getSession } from "next-auth/react";
+import { signIn } from "next-auth/react";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
 import TextField from "@mui/material/TextField";
@@ -19,20 +19,19 @@ export default function LoginForm() {
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
-    const [message, setMessage] = useState("");
-    const [type, setType] = useState("error");
-    const [open, setOpen] = useState(false);
-
+    const [snack, setSnack] = useState({ open: false, type: "error", message: "" });
     const router = useRouter();
 
-    // Helper untuk menunggu session aktif
-    const waitForSession = async (maxTries = 10, interval = 300) => {
-        for (let i = 0; i < maxTries; i++) {
-            const session = await getSession();
-            if (session?.user) return session;
-            await new Promise((resolve) => setTimeout(resolve, interval));
+    // Check if token exists in localStorage and redirect
+    useEffect(() => {
+        const token = localStorage.getItem("accessToken");
+        if (token) {
+            router.push("/simulation");  // Redirect if user is already authenticated
         }
-        return null;
+    }, [router]);
+
+    const showSnackbar = (message, type) => {
+        setSnack({ open: true, type, message });
     };
 
     const handleSubmit = async (e) => {
@@ -40,9 +39,7 @@ export default function LoginForm() {
         setLoading(true);
 
         if (!username || !password) {
-            setMessage("Username dan password wajib diisi");
-            setType("error");
-            setOpen(true);
+            showSnackbar("Username dan password wajib diisi", "error");
             setLoading(false);
             return;
         }
@@ -55,27 +52,17 @@ export default function LoginForm() {
             });
 
             const data = await res.json();
-
-            if (!res.ok) {
-                setMessage(data.message || "Login SSO gagal");
-                setType("error");
-                setOpen(true);
+            if (!res.ok || !data?.data?.token) {
+                showSnackbar(data.message || "Login SSO gagal", "error");
                 return;
             }
 
-            const { token, email, name, nik, role = "user" } = data.data || {};
+            const { token, email, name, nik, role = "user" } = data.data;
 
-            if (!token) {
-                setMessage("Login SSO sukses tapi tidak ada token.");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            // Simpan token ke localStorage
+            // Save the token to localStorage
             localStorage.setItem("accessToken", token);
 
-            // Login ke NextAuth
+            // Call next-auth signIn
             await signIn("sso", {
                 token,
                 email,
@@ -85,27 +72,15 @@ export default function LoginForm() {
                 redirect: false,
             });
 
-            // Tunggu session aktif
-            const session = await waitForSession();
-            if (!session?.user) {
-                setMessage("Login berhasil tapi session belum aktif");
-                setType("error");
-                setOpen(true);
-                return;
-            }
+            showSnackbar("Login berhasil. Mengarahkan...", "success");
 
-            // Tampilkan success snackbar dan delay redirect agar snackbar sempat tampil
-            setMessage("Login berhasil. Mengarahkan...");
-            setType("success");
-            setOpen(true);
-
+            // Redirect user based on their role
             setTimeout(() => {
                 router.push(role === "admin" ? "/dashboard" : "/simulation");
             }, 1000);
+
         } catch (err) {
-            setMessage("Gagal login SSO: " + err.message);
-            setType("error");
-            setOpen(true);
+            showSnackbar("Gagal login SSO: " + err.message, "error");
         } finally {
             setLoading(false);
         }
@@ -117,15 +92,18 @@ export default function LoginForm() {
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
                 <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
 
-                {/* Snackbar di paling atas */}
                 <Snackbar
-                    open={open}
+                    open={snack.open}
                     autoHideDuration={4000}
-                    onClose={() => setOpen(false)}
+                    onClose={() => setSnack({ ...snack, open: false })}
                     anchorOrigin={{ vertical: "top", horizontal: "center" }}
                 >
-                    <Alert onClose={() => setOpen(false)} severity={type} sx={{ width: "100%" }}>
-                        {message}
+                    <Alert
+                        severity={snack.type}
+                        onClose={() => setSnack({ ...snack, open: false })}
+                        sx={{ width: "100%" }}
+                    >
+                        {snack.message}
                     </Alert>
                 </Snackbar>
 
