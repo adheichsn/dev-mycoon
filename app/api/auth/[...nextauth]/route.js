@@ -6,6 +6,7 @@ import jwt from "jsonwebtoken";
 
 export const authOptions = {
     providers: [
+        // 👉 Credentials (Login Manual)
         CredentialsProvider({
             id: "credentials",
             name: "Credentials",
@@ -16,15 +17,19 @@ export const authOptions = {
             async authorize(credentials) {
                 const [rows] = await db.query(
                     `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
-                        FROM users
-                        LEFT JOIN divisions ON users.division_id = divisions.id
-                        LEFT JOIN witels ON users.witel_id = witels.id
-                        WHERE users.email = ?`, [credentials.email]
+                    FROM users
+                    LEFT JOIN divisions ON users.division_id = divisions.id
+                    LEFT JOIN witels ON users.witel_id = witels.id
+                    WHERE users.email = ?`,
+                    [credentials.email]
                 );
+
                 if (rows.length === 0) throw new Error("User not found");
+
                 const user = rows[0];
                 const isValid = await bcrypt.compare(credentials.password, user.password);
                 if (!isValid) throw new Error("Invalid password");
+
                 return {
                     id: user.id,
                     name: user.name,
@@ -36,6 +41,8 @@ export const authOptions = {
                 };
             },
         }),
+
+        // 👉 SSO Provider
         CredentialsProvider({
             id: "sso",
             name: "SSO",
@@ -47,6 +54,7 @@ export const authOptions = {
                 role: { label: "Role", type: "text" },
             },
             async authorize(credentials) {
+                // ✅ Validasi token SSO
                 if (credentials?.token) {
                     try {
                         const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
@@ -55,14 +63,15 @@ export const authOptions = {
                             name: decoded.name,
                             email: decoded.email,
                             role: decoded.role,
-                            token: credentials.token,
+                            accessToken: credentials.token,
                         };
                     } catch (err) {
                         throw new Error("Invalid SSO token: " + err.message);
                     }
                 }
-                // Fallback untuk dev tanpa token (sebaiknya tidak dipakai di production)
-                if (credentials.email && credentials.nik) {
+
+                // ✅ Fallback dev login (jangan aktif di production)
+                if (process.env.NODE_ENV !== "production" && credentials.email && credentials.nik) {
                     return {
                         id: credentials.nik,
                         name: credentials.name,
@@ -70,26 +79,31 @@ export const authOptions = {
                         role: credentials.role || "user",
                     };
                 }
+
                 return null;
             },
         }),
     ],
+
     secret: process.env.NEXTAUTH_SECRET,
+
     session: {
         strategy: "jwt",
-        maxAge: 3 * 24 * 60 * 60,
+        maxAge: 3 * 24 * 60 * 60, // 3 days
     },
+
     callbacks: {
         async jwt({ token, user }) {
-            // -- Handle SSO: Simpan JWT asli ke token.token
-            if (user?.token) {
-                token.token = user.token;
-                const decoded = jwt.verify(user.token, process.env.NEXTAUTH_SECRET);
-                token.id = decoded.id;
-                token.name = decoded.name;
-                token.email = decoded.email;
-                token.role = decoded.role;
-            } else if (user) {
+            // ✅ Login dari SSO (token dari eksternal)
+            if (user?.accessToken) {
+                token.accessToken = user.accessToken;
+                token.id = user.id;
+                token.name = user.name;
+                token.email = user.email;
+                token.role = user.role;
+            }
+            // ✅ Login manual (generate JWT untuk local use)
+            else if (user) {
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
@@ -97,22 +111,23 @@ export const authOptions = {
                 token.profile_picture = user.profile_picture;
                 token.division = user.division;
                 token.witel = user.witel;
-                // Buat customToken jika belum ada
-                if (!token.customToken) {
-                    token.customToken = jwt.sign(
-                        {
-                            id: user.id,
-                            email: user.email,
-                            role: user.role,
-                            sub: user.id?.toString() || user.nik?.toString()
-                        },
-                        process.env.NEXTAUTH_SECRET,
-                        { expiresIn: "3d" }
-                    );
-                }
+
+                // Simpan token untuk session
+                token.accessToken = jwt.sign(
+                    {
+                        id: user.id,
+                        email: user.email,
+                        role: user.role,
+                        sub: user.id?.toString(),
+                    },
+                    process.env.NEXTAUTH_SECRET,
+                    { expiresIn: "3d" }
+                );
             }
+
             return token;
         },
+
         async session({ session, token }) {
             session.user.id = token.id;
             session.user.name = token.name;
@@ -121,15 +136,17 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture;
             session.user.division = token.division;
             session.user.witel = token.witel;
-            session.user.token = token.token ?? token.customToken ?? null;
+            session.user.token = token.accessToken;
             return session;
         },
     },
+
     pages: {
         signIn: "/pages/login",
         error: "/error",
     },
 };
 
+// 👇 Export handler
 const handler = NextAuth(authOptions);
 export { handler as GET, handler as POST };
