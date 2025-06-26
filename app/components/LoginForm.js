@@ -162,11 +162,13 @@ export default function LoginForm() {
                         fullWidth
                         margin="normal"
                         placeholder="Kata Sandi"
+                        autoComplete="current-password"
+                        name="password"
                         InputProps={{
                             endAdornment: (
                                 <InputAdornment position="end">
                                     <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
-                                        {showPassword ? <VisibilityOff /> : <Visibility />}
+                                        {showPassword ? <Visibility /> : <VisibilityOff />}
                                     </IconButton>
                                 </InputAdornment>
                             ),
