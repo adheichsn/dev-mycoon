@@ -76,3 +76,43 @@ export async function GET(req) {
         });
     }
 }
+
+export async function DELETE(req) {
+    try {
+        const user = await getUserFromToken(req);
+        if (!user) return new Response(JSON.stringify({ error: "Unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+        });
+
+        // Cek apakah admin
+        const [rows] = await db.query("SELECT role FROM users WHERE id = ?", [user.id]);
+        if (!rows.length || rows[0].role !== "admin") {
+            return new Response(JSON.stringify({ error: "Forbidden" }), {
+                status: 403,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+
+        const { id } = await req.json();
+        if (!id) {
+            return new Response(JSON.stringify({ error: "Missing feedback ID" }), {
+                status: 400,
+                headers: { "Content-Type": "application/json" },
+            });
+        }
+
+        await db.query("DELETE FROM feedback WHERE id = ?", [id]);
+
+        return new Response(JSON.stringify({ success: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+        });
+    } catch (error) {
+        console.error("Delete feedback error:", error);
+        return new Response(JSON.stringify({ error: "Internal server error" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+        });
+    }
+}

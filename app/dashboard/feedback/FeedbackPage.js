@@ -19,6 +19,10 @@ import {
     TextField,
     Chip,
     Button,
+    Dialog,
+    DialogTitle,
+    DialogContent,
+    DialogActions,
 } from "@mui/material";
 import StarIcon from "@mui/icons-material/Star";
 import { getSession } from "next-auth/react";
@@ -30,6 +34,8 @@ export default function FeedbacksPage() {
     const [ratingFilter, setRatingFilter] = useState("All");
     const [fromDate, setFromDate] = useState("");
     const [toDate, setToDate] = useState("");
+    const [openDialog, setOpenDialog] = useState(false);
+    const [selectedId, setSelectedId] = useState(null);
 
     const router = useRouter();
 
@@ -84,6 +90,16 @@ export default function FeedbacksPage() {
         setFiltered(result);
     }, [ratingFilter, fromDate, toDate, feedbacks]);
 
+    const handleOpenDialog = (id) => {
+        setSelectedId(id);
+        setOpenDialog(true);
+    };
+
+    const handleCloseDialog = () => {
+        setOpenDialog(false);
+        setSelectedId(null);
+    };
+
     const getPercentage = (rating) => {
         const total = feedbacks.length;
         if (total === 0) return "0%";
@@ -125,6 +141,34 @@ export default function FeedbacksPage() {
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+    };
+
+    const handleDelete = async () => {
+        const session = await getSession();
+        const token = session?.user?.token;
+
+        try {
+            const res = await fetch("/api/feedback", {
+                method: "DELETE",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ id: selectedId }),
+            });
+
+            if (res.ok) {
+                setFeedbacks((prev) => prev.filter((f) => f.id !== selectedId));
+            } else {
+                const error = await res.json();
+                alert("Gagal menghapus: " + error.error);
+            }
+        } catch (error) {
+            console.error("Delete failed:", error);
+            alert("Terjadi kesalahan saat menghapus");
+        } finally {
+            handleCloseDialog();
+        }
     };
 
     const ratingLabels = ["Poor", "Fair", "Average", "Good", "Excellent"];
@@ -214,6 +258,7 @@ export default function FeedbacksPage() {
                                 <TableCell>Email</TableCell>
                                 <TableCell>Message</TableCell>
                                 <TableCell>Rating</TableCell>
+                                <TableCell>Aksi</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
@@ -227,6 +272,15 @@ export default function FeedbacksPage() {
                                         {[...Array(f.rating)].map((_, i) => (
                                             <StarIcon key={i} fontSize="small" color="warning" />
                                         ))}
+                                    </TableCell>
+                                    <TableCell>
+                                        <Button
+                                            color="error"
+                                            size="small"
+                                            onClick={() => handleOpenDialog(f.id)}
+                                        >
+                                            Hapus
+                                        </Button>
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -245,6 +299,22 @@ export default function FeedbacksPage() {
             <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
                 <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
             </div>
+
+            <Dialog
+                open={openDialog}
+                onClose={handleCloseDialog}
+            >
+                <DialogTitle>Konfirmasi Penghapusan</DialogTitle>
+                <DialogContent>
+                    <Typography>Apakah Anda yakin ingin menghapus feedback ini?</Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={handleCloseDialog}>Batal</Button>
+                    <Button onClick={handleDelete} color="error" variant="contained">
+                        Ya, Hapus
+                    </Button>
+                </DialogActions>
+            </Dialog>
         </Box>
     );
 }
