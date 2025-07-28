@@ -71,3 +71,11 @@
 2. full-size for chrome MacBook
 3. update: function write character "MYCOON" name
 4. env: target api for MDL (https://game-based-learning.mydigilearn.id/) server 
+
+-------------------------------------------------------------------------------------------------
+
+=====> Version 1.3.1 (Build 27 - 07282025 1451) <==
+
+1. character animation
+2. background animation
+3. env: target api for MDL (https://game-based-learning.mydigilearn.id/) server 
