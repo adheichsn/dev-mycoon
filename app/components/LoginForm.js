@@ -48,7 +48,7 @@ export default function LoginForm() {
             return;
         }
 
-        const endpoint = loginMethod === "sso" ? "/api/auth/login-sso" : "/api/auth/login";
+        const endpoint = loginMethod === "sso" ? "/api/auth/sso-login" : "/api/auth/login";
 
         try {
             const res = await fetch(endpoint, {
