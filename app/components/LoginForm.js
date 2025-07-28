@@ -80,11 +80,21 @@ export default function LoginForm() {
             }
 
             localStorage.setItem("accessToken", token);
-
-            await signIn("credentials", {
-                token,
-                redirect: false,
-            });
+            if (loginMethod === "sso") {
+                await signIn("sso", {
+                    token,
+                    email: data.data?.email,
+                    name: data.data?.name,
+                    nik: data.data?.nik,
+                    role: data.data?.role,
+                    redirect: false,
+                });
+            } else {
+                await signIn("credentials", {
+                    token,
+                    redirect: false,
+                });
+            }
 
             const session = await waitForSession();
             if (!session?.user) {
