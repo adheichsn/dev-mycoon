@@ -65,14 +65,10 @@ export default function IntegrationNoticeDialog() {
                     </strong>
                     .
                 </Typography>
-                <Typography gutterBottom sx={{ mb: 1 }}>
-                    Dengan integrasi ini, Anda bisa menggunakan akun myDigiLearn untuk
-                    login ke sistem kami.
-                </Typography>
                 <Typography gutterBottom>
-                    Bagi pengguna yang belum memiliki akun di <strong className="text-red-700">myDigiLearn</strong> silahkan registrasi, Anda tetap
-                    dapat login menggunakan akun myDigiLearn atau apabila ingin membuat akun baru khusus untuk <strong className="text-red-700">Game-Based Learning</strong>, 
-                    silahkan daftar <Link href="/pages/register" target="_blank" className="text-blue-700 font-bold">disini.</Link>
+                    Jika belum memiliki akun <strong className="text-red-700">myDigiLearn</strong>, silakan daftar terlebih dahulu.
+                    Atau, jika ingin membuat akun khusus untuk <strong className="text-red-700">Game-Based Learning</strong>,
+                    Anda bisa mendaftar <Link href="/pages/register" target="_blank" className="text-blue-700 font-bold">di sini</Link>.
                 </Typography>
 
                 <FormControlLabel

@@ -103,7 +103,14 @@ export default function LoginEmailForm() {
 
     return (
         <div className="flex min-h-screen w-full">
-            <IntegrationNoticeDialog />
+            <div className="flex flex-col items-center justify-center h-screen bg-gray-100 text-center">
+                <h1 className="text-6xl font-bold text-red-600">404</h1>
+                <h2 className="text-2xl font-semibold mt-4 text-gray-800">Oops! Halaman tidak ditemukan.</h2>
+                <p className="text-gray-600 mt-2">Sepertinya halaman yang Anda cari tidak tersedia.</p>
+                <Link href="/pages/login" className="mt-6 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition">Kembali ke Beranda</Link>
+            </div>
+
+            {/* <IntegrationNoticeDialog />
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
                 <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
                 <Snackbar open={open} autoHideDuration={4000} onClose={() => setOpen(false)} anchorOrigin={{ vertical: "top", horizontal: "center" }}>
@@ -184,7 +191,7 @@ export default function LoginEmailForm() {
                     <h2 className="text-2xl font-semibold mb-6">Game On - Skill Up</h2>
                     <Image src="/image/mycoon-laptop.png" alt="Raccoon Mascot" width={500} height={500} className="max-w-full h-auto" />
                 </div>
-            </div>
+            </div> */}
         </div>
     );
 }

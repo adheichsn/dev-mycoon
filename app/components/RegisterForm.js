@@ -102,7 +102,7 @@ export default function RegisterForm() {
                 <form onSubmit={handleSubmit} className="w-full max-w-sm md:max-w-md">
                     <div className="mb-6 flex justify-center">
                         <Link href="/">
-                            <Image src="/image/corpu.png" alt="Logo" width={200} height={100} priority />
+                            <Image src="/logo/Mycoon.png" alt="Logo" width={200} height={100} priority />
                         </Link>
                     </div>
 
