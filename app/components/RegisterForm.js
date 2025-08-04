@@ -87,7 +87,7 @@ export default function RegisterForm() {
             const data = await res.json();
             if (res.ok) {
                 showAlert("Registrasi berhasil!", "success");
-                setTimeout(() => router.push("/pages/login-email"), 2000);
+                setTimeout(() => router.push("/pages/login"), 2000);
             } else {
                 showAlert(data.message || "Registrasi gagal.");
             }
@@ -226,7 +226,7 @@ export default function RegisterForm() {
                     </button>
 
                     <p className="text-sm text-center mt-4 text-gray-500">
-                        Sudah punya akun? <Link href="/pages/login-email" className="text-red-600 font-medium hover:underline">Masuk</Link>
+                        Sudah punya akun? <Link href="/pages/login" className="text-red-600 font-medium hover:underline">Masuk</Link>
                     </p>
 
                     <p className="text-xs text-center text-gray-400 mt-8">
