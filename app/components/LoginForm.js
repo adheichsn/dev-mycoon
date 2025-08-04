@@ -92,6 +92,8 @@ export default function LoginForm() {
             } else {
                 await signIn("credentials", {
                     token,
+                    email: username,
+                    password,
                     redirect: false,
                 });
             }
