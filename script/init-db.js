@@ -185,23 +185,18 @@ async function initializeDatabase() {
             )
         `);
 
-        // 1. kolom start_time jika belum ada
-        await connection.execute(`
-            ALTER TABLE players 
-            ADD COLUMN IF NOT EXISTS start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        `);
+await addColumnIfNotExists(connection, 'players', 'start_time', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
 
-        // 2. kolom total_score (GENERATED) jika belum ada
-        await connection.execute(`
-            ALTER TABLE players 
-            ADD COLUMN IF NOT EXISTS total_score INT GENERATED ALWAYS AS (
-                prospecting_and_profiling_score +
-                rapport_score +
-                probing_score +
-                solution_score +
-                objection_and_closing_score
-            ) STORED
-        `);
+await addColumnIfNotExists(connection, 'players', 'total_score', `
+    INT GENERATED ALWAYS AS (
+        prospecting_and_profiling_score +
+        rapport_score +
+        probing_score +
+        solution_score +
+        objection_and_closing_score
+    ) STORED
+`);
+
 
         // 12. Create 'player_journals' table
         await connection.execute(`
