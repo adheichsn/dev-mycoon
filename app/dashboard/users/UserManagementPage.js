@@ -121,20 +121,20 @@ export default function UserManagementPage() {
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },
-        { field: "job_position", headerName: "Job Position", flex: 1 },
+        // { field: "job_position", headerName: "Job Position", flex: 1 },
         { field: "division", headerName: "Division", flex: 1 },
         { field: "witel", headerName: "Witel", flex: 1 },
-        {
-            field: "trex",
-            headerName: "Trex",
-            flex: 1,
-            renderCell: (params) =>
-                params.value !== null && params.value !== undefined ? (
-                    <span>{params.value}</span>
-                ) : (
-                    <span className="text-gray-400 italic">N/A</span>
-                ),
-        },
+        // {
+        //     field: "trex",
+        //     headerName: "Trex",
+        //     flex: 1,
+        //     renderCell: (params) =>
+        //         params.value !== null && params.value !== undefined ? (
+        //             <span>{params.value}</span>
+        //         ) : (
+        //             <span className="text-gray-400 italic">N/A</span>
+        //         ),
+        // },
         {
             field: "badges",
             headerName: "Badges",
@@ -208,25 +208,37 @@ export default function UserManagementPage() {
                         />
                     </div>
                 ) : (
-                    <div style={{ minWidth: "768px", height: 480 }}>
-                        <DataGrid
-                            rows={users}
-                            columns={columns}
-                            getRowId={(row) => row.id}
-                            pageSize={10}
-                            rowsPerPageOptions={[10, 25, 50]}
-                            disableSelectionOnClick
-                            sx={{
-                                fontFamily: "inherit",
-                                fontSize: 14,
-                                "& .MuiDataGrid-columnHeaders": {
-                                    backgroundColor: "#f8f9fa",
-                                },
-                                "& .MuiDataGrid-cell": {
-                                    lineHeight: "1.5rem",
-                                },
-                            }}
-                        />
+                    <div className="overflow-x-auto">
+                        <div style={{ minWidth: "1000px", height: "calc(100vh - 250px)" }}>
+                            <DataGrid
+                                rows={users}
+                                columns={columns}
+                                getRowId={(row) => row.id}
+                                pageSize={10}
+                                rowsPerPageOptions={[10, 25, 50]}
+                                disableSelectionOnClick
+                                sx={{
+                                    fontFamily: "inherit",
+                                    fontSize: 15,
+                                    "& .MuiDataGrid-columnHeaders": {
+                                        backgroundColor: "#f8f9fa",
+                                        fontWeight: "bold",
+                                        fontSize: 15,
+                                        textTransform: "uppercase",
+                                    },
+                                    "& .MuiDataGrid-cell": {
+                                        lineHeight: "1.6rem",
+                                        py: 1.2,
+                                    },
+                                    "& .MuiDataGrid-row": {
+                                        maxHeight: "none !important",
+                                    },
+                                    "& .MuiDataGrid-virtualScroller": {
+                                        overflow: "auto !important",
+                                    },
+                                }}
+                            />
+                        </div>
                     </div>
                 )}
             </div>
