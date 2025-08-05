@@ -185,18 +185,17 @@ async function initializeDatabase() {
             )
         `);
 
-await addColumnIfNotExists(connection, 'players', 'start_time', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
+        // await addColumnIfNotExists(connection, 'players', 'start_time', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
 
-await addColumnIfNotExists(connection, 'players', 'total_score', `
-    INT GENERATED ALWAYS AS (
-        prospecting_and_profiling_score +
-        rapport_score +
-        probing_score +
-        solution_score +
-        objection_and_closing_score
-    ) STORED
-`);
-
+        // await addColumnIfNotExists(connection, 'players', 'total_score', `
+        //     INT GENERATED ALWAYS AS (
+        //     prospecting_and_profiling_score +
+        //     rapport_score +
+        //     probing_score +
+        //     solution_score +
+        //     objection_and_closing_score
+        // ) STORED
+        // `);
 
         // 12. Create 'player_journals' table
         await connection.execute(`
@@ -267,7 +266,7 @@ await addColumnIfNotExists(connection, 'players', 'total_score', `
         }
 
         console.log("✅ Inisialisasi database selesai.");
-        
+
         // Exit process successfully after init finishes
         process.exit(0);
     } catch (error) {
