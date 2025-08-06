@@ -18,7 +18,7 @@ export default function PlayerProgressModal({ user, onClose }) {
         if (!user) return;
         fetch(`/api/users/${user.id}/players`)
             .then((res) => res.json())
-            .then(setData)
+            .then((res) => setData(res.players || []))
             .finally(() => setLoading(false));
     }, [user]);
 

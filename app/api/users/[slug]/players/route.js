@@ -15,8 +15,9 @@ async function resolveUserId(slug) {
 }
 
 export async function GET(req, context) {
-    const { params } = context;
-    const userId = parseInt(params.slug, 10);
+    const { slug } = context.params;
+    const userId = parseInt(slug, 10);
+
     if (isNaN(userId)) {
         return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
     }

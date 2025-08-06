@@ -48,7 +48,7 @@ export async function DELETE(req, props) {
     const session = await requireAdmin(req);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 
-    const id = props.params.slug;
+    const id = (await props.params).slug;
 
     const [result] = await db.query("DELETE FROM users WHERE id = ?", [id]);
 
