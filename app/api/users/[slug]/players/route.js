@@ -15,7 +15,7 @@ async function resolveUserId(slug) {
 }
 
 export async function GET(req, context) {
-    const { slug } = context.params;
+    const { slug } = (await context.params);
     const userId = parseInt(slug, 10);
 
     if (isNaN(userId)) {
