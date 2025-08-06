@@ -39,12 +39,11 @@ export default function PlayerProgressModal({ user, onClose }) {
                                 <TableRow key={idx}>
                                     <TableCell>{item.game_stage_progress}</TableCell>
                                     <TableCell>{item.target_company_selected}</TableCell>
-                                    <TableCell>{item.ivca_company_result}</TableCell>
-                                    <TableCell>📊 P: {item.prospecting_and_profiling_score}</TableCell>
-                                    <TableCell>R: {item.rapport_score}</TableCell>
-                                    <TableCell>Pr: {item.probing_score}</TableCell>
-                                    <TableCell>S: {item.solution_score}</TableCell>
-                                    <TableCell>C: {item.objection_and_closing_score}</TableCell>
+                                    <TableCell>Prospecting: {item.prospecting_and_profiling_score}</TableCell>
+                                    <TableCell>Rapport: {item.rapport_score}</TableCell>
+                                    <TableCell>Probbing: {item.probing_score}</TableCell>
+                                    <TableCell>Solution: {item.solution_score}</TableCell>
+                                    <TableCell>Clossing: {item.objection_and_closing_score}</TableCell>
                                     <TableCell>{new Date(item.created_at).toLocaleString()}</TableCell>
                                 </TableRow>
                             ))}
