@@ -14,6 +14,25 @@ async function resolveUserId(slug) {
     }
 }
 
+export async function GET(req, context) {
+    const { params } = context;
+    const userId = parseInt(params.slug, 10);
+    if (isNaN(userId)) {
+        return NextResponse.json({ error: "Invalid user ID" }, { status: 400 });
+    }
+
+    try {
+        const [players] = await db.query(`
+            SELECT * FROM players WHERE user_id = ?
+        `, [userId]);
+
+        return NextResponse.json({ players }, { status: 200 });
+    } catch (err) {
+        console.error("Error fetch players:", err);
+        return NextResponse.json({ error: "Failed to fetch players" }, { status: 500 });
+    }
+}
+
 export async function POST(req, context) {
     const { params } = context;
     const userId = await resolveUserId(params.slug);
