@@ -16,6 +16,7 @@ import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
 import SearchUserInput from "./SearchUserInput";
+import Button from "@mui/material/Button";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -94,6 +95,58 @@ export default function UserManagementPage() {
 
         setDeleteUser(null);
     };
+
+    const handleExportCSV = () => {
+        const headers = [
+            "No",
+            "Name",
+            "Email",
+            "Username",
+            "Role",
+            "Division",
+            "Witel",
+            "Badges",
+            "Created At",
+        ];
+
+        const filteredUsers = users.filter((user) => {
+            const term = searchTerm.toLowerCase();
+            return (
+                user.name?.toLowerCase().includes(term) ||
+                user.email?.toLowerCase().includes(term) ||
+                user.username?.toLowerCase().includes(term)
+            );
+        });
+
+        const rows = filteredUsers.map((user, index) => [
+            index + 1,
+            user.name,
+            user.email,
+            user.username,
+            user.role,
+            user.division,
+            user.witel,
+            (user.badges || []).map((badge) => badge.label).join(", "),
+            new Date(user.created_at).toLocaleString("id-ID"),
+        ]);
+
+        const csvContent = [
+            headers.join(";"),
+            ...rows.map((row) =>
+                row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")
+            ),
+        ].join("\n");
+
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", `users_${Date.now()}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+
 
     const showSnackbar = (message, severity) => {
         setSnackbar({ open: true, message, severity });
@@ -198,15 +251,24 @@ export default function UserManagementPage() {
     return (
         <div className="p-4">
             <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
-            <SearchUserInput
-                value={searchTerm}
-                onChange={setSearchTerm}
-                options={users.map((user) =>
-                    user.name || user.email || user.username
-                        ? `${user.name || ""} (${user.email || user.username})`
-                        : ""
-                )}
-            />
+
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
+                <Button variant="contained" onClick={handleExportCSV}>
+                    Export CSV
+                </Button>
+
+                <div className="w-full md:w-1/3">
+                    <SearchUserInput
+                        value={searchTerm}
+                        onChange={setSearchTerm}
+                        options={users.map((user) =>
+                            user.name || user.email || user.username
+                                ? `${user.name || ""} (${user.email || user.username})`
+                                : ""
+                        )}
+                    />
+                </div>
+            </div>
 
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
                 {loading ? (
