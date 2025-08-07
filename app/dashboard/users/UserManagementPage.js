@@ -15,6 +15,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
+import SearchUserInput from "./SearchUserInput";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -23,6 +24,7 @@ export default function UserManagementPage() {
     const [assignTarget, setAssignTarget] = useState(null);
     const [loading, setLoading] = useState(false);
     const [selectedProgressUser, setSelectedProgressUser] = useState(null);
+    const [searchTerm, setSearchTerm] = useState("");
     const [snackbar, setSnackbar] = useState({
         open: false,
         message: "",
@@ -196,6 +198,15 @@ export default function UserManagementPage() {
     return (
         <div className="p-4">
             <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
+            <SearchUserInput
+                value={searchTerm}
+                onChange={setSearchTerm}
+                options={users.map((user) =>
+                    user.name || user.email || user.username
+                        ? `${user.name || ""} (${user.email || user.username})`
+                        : ""
+                )}
+            />
 
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
                 {loading ? (
@@ -211,7 +222,14 @@ export default function UserManagementPage() {
                     <div className="overflow-x-auto">
                         <div style={{ minWidth: "1000px", height: "calc(100vh - 250px)" }}>
                             <DataGrid
-                                rows={users}
+                                rows={users.filter((user) => {
+                                    const term = searchTerm.toLowerCase();
+                                    return (
+                                        user.name?.toLowerCase().includes(term) ||
+                                        user.email?.toLowerCase().includes(term) ||
+                                        user.username?.toLowerCase().includes(term)
+                                    );
+                                })}
                                 columns={columns}
                                 getRowId={(row) => row.id}
                                 pageSize={10}
