@@ -1,4 +1,3 @@
-// /api/leaderboard/route.js
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
@@ -18,7 +17,9 @@ export async function GET(req) {
 
         // Tentukan kolom skor yang dipakai
         const isAllStage = stageParam === "all";
-        const scoreCol = isAllStage ? "total_score" : STAGE_COLUMN_MAP[stageParam];
+        const scoreCol = isAllStage
+            ? "(p.prospecting_and_profiling_score + p.rapport_score + p.probing_score + p.solution_score + p.objection_and_closing_score)" // Menjumlahkan seluruh skor
+            : STAGE_COLUMN_MAP[stageParam];
 
         if (!isAllStage && !scoreCol) {
             return NextResponse.json(
@@ -37,7 +38,6 @@ export async function GET(req) {
             let fromDate = new Date(now); // clone
 
             if (timeRange === "day") {
-                // 24 jam terakhir
                 fromDate.setDate(fromDate.getDate() - 1);
             } else if (timeRange === "week") {
                 fromDate.setDate(fromDate.getDate() - 7);
@@ -57,14 +57,14 @@ export async function GET(req) {
         }
 
         // Optional: hindari user dengan semua skor 0
-        whereParts.push(`p.${scoreCol} > 0`);
+        whereParts.push(`(${scoreCol}) > 0`);
 
         const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
 
         // SELECT & GROUP BY
         // - Agregasi SUM per user
         // - MIN(start_time) buat info kapan pertama main (dan tie-breaker)
-        const selectScoreExpr = `SUM(p.${scoreCol}) AS totalScore`;
+        const selectScoreExpr = `SUM(${scoreCol}) AS totalScore`;
 
         const sql = `
       SELECT
