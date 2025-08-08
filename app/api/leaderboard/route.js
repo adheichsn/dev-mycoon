@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
+// Mapping nama stage ke kolom skor
 const STAGE_COLUMN_MAP = {
     prospecting_and_profiling: "prospecting_and_profiling_score",
     rapport: "rapport_score",
