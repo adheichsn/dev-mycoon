@@ -169,7 +169,7 @@ async function initializeDatabase() {
 
         // 11. Create 'players' table
         await connection.execute(`
-            CREATE TABLE IF NOT EXISTS players (
+        CREATE TABLE IF NOT EXISTS players (
             id INT AUTO_INCREMENT PRIMARY KEY,
             user_id INT NOT NULL,
             game_stage_progress VARCHAR(50),
@@ -180,24 +180,14 @@ async function initializeDatabase() {
             probing_score INT DEFAULT 0,
             solution_score INT DEFAULT 0,
             objection_and_closing_score INT DEFAULT 0,
+            total_score INT DEFAULT 0, 
+            start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, 
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         `);
 
-        // await addColumnIfNotExists(connection, 'players', 'start_time', 'TIMESTAMP DEFAULT CURRENT_TIMESTAMP');
-
-        // await addColumnIfNotExists(connection, 'players', 'total_score', `
-        //     INT GENERATED ALWAYS AS (
-        //     prospecting_and_profiling_score +
-        //     rapport_score +
-        //     probing_score +
-        //     solution_score +
-        //     objection_and_closing_score
-        // ) STORED
-        // `);
-
-        // 12. Create 'player_journals' table
+        //  12. Create 'Players_Journal' table
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS player_journals (
             id INT AUTO_INCREMENT PRIMARY KEY,

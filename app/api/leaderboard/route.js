@@ -1,38 +1,91 @@
-import { getConnection } from "@/lib/db";
+// /api/leaderboard/route.js
+import { NextResponse } from "next/server";
+import { db } from "@/lib/db";
 
-export default async function handler(req, res) {
-    if (req.method !== "GET") {
-        return res.status(405).json({ error: "Method Not Allowed" });
-    }
+const STAGE_COLUMN_MAP = {
+    prospecting_and_profiling: "prospecting_and_profiling_score",
+    rapport: "rapport_score",
+    probing: "probing_score",
+    solution: "solution_score",
+    objection_and_closing: "objection_and_closing_score",
+};
 
+export async function GET(req) {
     try {
-        const connection = await getConnection();
+        const { searchParams } = new URL(req.url);
+        const timeRange = (searchParams.get("timeRange") || "all").toLowerCase(); // "day" | "week" | "month" | "all"
+        const stageParam = (searchParams.get("stage") || "all").toLowerCase();    // "all" | keys of STAGE_COLUMN_MAP
 
-        const { range } = req.query;
+        // Tentukan kolom skor yang dipakai
+        const isAllStage = stageParam === "all";
+        const scoreCol = isAllStage ? "total_score" : STAGE_COLUMN_MAP[stageParam];
 
-        let rangeQuery = "";
-        if (range === "7d") {
-            rangeQuery = "WHERE p.created_at >= NOW() - INTERVAL 7 DAY";
-        } else if (range === "30d") {
-            rangeQuery = "WHERE p.created_at >= NOW() - INTERVAL 30 DAY";
-        } // else all time
+        if (!isAllStage && !scoreCol) {
+            return NextResponse.json(
+                { error: "Invalid stage. Gunakan salah satu: all, " + Object.keys(STAGE_COLUMN_MAP).join(", ") },
+                { status: 400 }
+            );
+        }
 
-        const [rows] = await connection.execute(`
-        SELECT
-            u.id AS user_id,
-            u.name,
-            p.total_score,
-            p.created_at
-        FROM players p
-        JOIN users u ON p.user_id = u.id
-        ${rangeQuery}
-        ORDER BY p.total_score DESC, p.created_at ASC
-        LIMIT 100
-        `);
+        // Bangun WHERE clause dinamis
+        const whereParts = [];
+        const values = [];
 
-        res.status(200).json({ leaderboard: rows });
+        // Filter waktu
+        if (timeRange !== "all") {
+            const now = new Date();
+            let fromDate = new Date(now); // clone
+
+            if (timeRange === "day") {
+                // 24 jam terakhir
+                fromDate.setDate(fromDate.getDate() - 1);
+            } else if (timeRange === "week") {
+                fromDate.setDate(fromDate.getDate() - 7);
+            } else if (timeRange === "month") {
+                fromDate.setMonth(fromDate.getMonth() - 1);
+            } else {
+                return NextResponse.json(
+                    { error: "Invalid timeRange. Gunakan: day | week | month | all" },
+                    { status: 400 }
+                );
+            }
+
+            // MySQL DATETIME format
+            const mysqlFrom = fromDate.toISOString().slice(0, 19).replace("T", " ");
+            whereParts.push("p.created_at >= ?");
+            values.push(mysqlFrom);
+        }
+
+        // Optional: hindari user dengan semua skor 0
+        whereParts.push(`p.${scoreCol} > 0`);
+
+        const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+        // SELECT & GROUP BY
+        // - Agregasi SUM per user
+        // - MIN(start_time) buat info kapan pertama main (dan tie-breaker)
+        const selectScoreExpr = `SUM(p.${scoreCol}) AS totalScore`;
+
+        const sql = `
+      SELECT
+        p.user_id AS userId,
+        u.name,
+        MIN(p.start_time) AS firstPlayAt,
+        ${selectScoreExpr}
+      FROM players p
+      JOIN users u ON u.id = p.user_id
+      ${whereSql}
+      GROUP BY p.user_id, u.name
+      ORDER BY totalScore DESC, firstPlayAt ASC
+    `;
+
+        const [rows] = await db.query(sql, values);
+        return NextResponse.json(rows);
     } catch (error) {
         console.error("Error fetching leaderboard:", error);
-        res.status(500).json({ error: "Internal Server Error" });
+        return NextResponse.json(
+            { error: "Failed to fetch leaderboard data" },
+            { status: 500 }
+        );
     }
 }
