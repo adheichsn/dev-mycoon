@@ -131,13 +131,21 @@ export default function Top3({ timeRange = "all" }) {
                         ))}
                     </Grid>
                 </Box>
-            </Box><Button
+            </Box>
+            <Button
                 variant="contained"
                 className="mt-5"
-                onClick={() => window.open(`/top3-display?timeRange=${timeRange}`, "_blank", "noopener,noreferrer")}
+                onClick={() =>
+                    window.open(
+                        `/top3-display?timeRange=${encodeURIComponent(timeRange || "all")}`,
+                        "_blank",
+                        "noopener,noreferrer"
+                    )
+                }
             >
                 Animasi Top 3
             </Button>
+
         </>
     );
 }
