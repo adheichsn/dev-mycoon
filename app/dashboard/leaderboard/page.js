@@ -1,4 +1,5 @@
 import Leaderboard from "./Leaderboard";
+import Top3 from "./Top3";
 
 export const metadata = {
     title: "Leaderboard - Simulation Based Learning",
@@ -7,6 +8,9 @@ export const metadata = {
 
 export default function page () {
     return (
-        <Leaderboard />
+        <>
+            <Top3 />
+            <Leaderboard />
+        </>
     )
 }
