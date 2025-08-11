@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-    Box, Paper, Grid, Stack, Typography, Divider,
+    Button, Box, Paper, Grid, Stack, Typography, Divider,
     CircularProgress, Alert, Avatar, Chip
 } from "@mui/material";
 
@@ -17,6 +17,9 @@ const STAGES = [
     { key: "solution", label: "Solution" },
     { key: "objection_and_closing", label: "Objection & Closing" },
 ];
+
+const ALL_KEY = "all";
+const PER_STAGE = STAGES.filter(s => s.key !== ALL_KEY);
 
 function RankAvatar({ rank }) {
     const emoji = rank === 1 ? "🥇" : rank === 2 ? "🥈" : "🥉";
@@ -65,10 +68,7 @@ function StageTop3({ stageKey, stageLabel, rows, loading, error }) {
     );
 }
 
-/**
- * Props:
- * - timeRange?: "day" | "week" | "month" | "all"  (default: "all")
- */
+/** Props: timeRange = "day" | "week" | "month" | "all" (default: "all") */
 export default function Top3({ timeRange = "all" }) {
     const [stageData, setStageData] = useState(
         Object.fromEntries(STAGES.map(s => [s.key, { rows: [], loading: false, error: "" }]))
@@ -98,26 +98,46 @@ export default function Top3({ timeRange = "all" }) {
             }
         }
 
+        // fetch semua stage (termasuk all)
         STAGES.forEach(s => fetchStage(s.key));
         return () => { cancelled = true; };
     }, [qsBase]);
 
     return (
-        <Box sx={{ mb: 3 }}>
-            <Typography variant="h5" sx={{ mb: 1 }}>Top 3 per Stage</Typography>
-            <Grid container spacing={2}>
-                {STAGES.map(({ key, label }) => (
-                    <Grid item xs={12} md={6} key={key}>
-                        <StageTop3
-                            stageKey={key}
-                            stageLabel={label}
-                            rows={stageData[key]?.rows || []}
-                            loading={stageData[key]?.loading}
-                            error={stageData[key]?.error}
-                        />
+        <>
+            <Box sx={{ mb: 3 }}>
+                {/* ALL STAGE di atas */}
+                <Typography variant="h5" sx={{ mb: 1 }}>Top 3 — All Stage</Typography>
+                <StageTop3
+                    stageKey={ALL_KEY}
+                    stageLabel={STAGES.find(s => s.key === ALL_KEY)?.label ?? "All Stage"}
+                    rows={stageData[ALL_KEY]?.rows || []}
+                    loading={stageData[ALL_KEY]?.loading}
+                    error={stageData[ALL_KEY]?.error} />
+
+                {/* Per stage di bawah */}
+                <Box sx={{ mt: 3 }}>
+                    <Typography variant="h5" sx={{ mb: 1 }}>Top 3 — Per Stage</Typography>
+                    <Grid container spacing={2}>
+                        {PER_STAGE.map(({ key, label }) => (
+                            <Grid item xs={12} md={6} key={key}>
+                                <StageTop3
+                                    stageKey={key}
+                                    stageLabel={label}
+                                    rows={stageData[key]?.rows || []}
+                                    loading={stageData[key]?.loading}
+                                    error={stageData[key]?.error} />
+                            </Grid>
+                        ))}
                     </Grid>
-                ))}
-            </Grid>
-        </Box>
+                </Box>
+            </Box><Button
+                variant="contained"
+                className="mt-5"
+                onClick={() => window.open(`/top3-display?timeRange=${timeRange}`, "_blank", "noopener,noreferrer")}
+            >
+                Animasi Top 3
+            </Button>
+        </>
     );
 }
