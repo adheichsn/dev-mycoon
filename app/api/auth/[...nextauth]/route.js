@@ -58,12 +58,18 @@ export const authOptions = {
                 if (credentials?.token) {
                     try {
                         const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
+                        console.log("Decoded Token: ", decoded);
 
                         // Handling query params (elearning data)
                         const queryParams = new URLSearchParams(credentials.redirectUrl);
                         const elearningId = queryParams.get("elearning-id");
                         const elearningType = queryParams.get("elearning-type");
                         const eventTag = queryParams.get("event-tag");
+
+                        if (!elearningId || !elearningType || !eventTag) {
+                            console.log("Missing query params:", { elearningId, elearningType, eventTag });
+                            throw new Error("Missing elearning or event tag in query parameters");
+                        }
 
                         return {
                             id: decoded.id,
@@ -76,6 +82,7 @@ export const authOptions = {
                             eventTag,
                         };
                     } catch (err) {
+                        console.log("Error decoding JWT:", err);
                         throw new Error("Invalid SSO token: " + err.message);
                     }
                 }
