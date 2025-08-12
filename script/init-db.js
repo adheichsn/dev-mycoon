@@ -35,6 +35,9 @@ async function initializeDatabase() {
                 division_id INT,
                 witel_id INT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                elearning_id INT DEFAULT NULL,  -- Menambahkan kolom elearning_id
+                elearning_type VARCHAR(255) DEFAULT NULL,  -- Menambahkan kolom elearning_type
+                event_tag VARCHAR(255) DEFAULT NULL,  -- Menambahkan kolom event_tag
                 FOREIGN KEY (division_id) REFERENCES divisions(id) ON DELETE SET NULL,
                 FOREIGN KEY (witel_id) REFERENCES witels(id) ON DELETE SET NULL
             )

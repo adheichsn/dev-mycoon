@@ -17,10 +17,10 @@ export const authOptions = {
             async authorize(credentials) {
                 const [rows] = await db.query(
                     `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
-                    FROM users
-                    LEFT JOIN divisions ON users.division_id = divisions.id
-                    LEFT JOIN witels ON users.witel_id = witels.id
-                    WHERE users.email = ?`,
+                        FROM users
+                        LEFT JOIN divisions ON users.division_id = divisions.id
+                        LEFT JOIN witels ON users.witel_id = witels.id
+                        WHERE users.email = ?`,
                     [credentials.email]
                 );
 
@@ -58,19 +58,29 @@ export const authOptions = {
                 if (credentials?.token) {
                     try {
                         const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
+
+                        // Handling query params (elearning data)
+                        const queryParams = new URLSearchParams(credentials.redirectUrl);
+                        const elearningId = queryParams.get("elearning-id");
+                        const elearningType = queryParams.get("elearning-type");
+                        const eventTag = queryParams.get("event-tag");
+
                         return {
                             id: decoded.id,
                             name: decoded.name,
                             email: decoded.email,
                             role: decoded.role,
                             accessToken: credentials.token,
+                            elearningId,
+                            elearningType,
+                            eventTag,
                         };
                     } catch (err) {
                         throw new Error("Invalid SSO token: " + err.message);
                     }
                 }
 
-                // ✅ Fallback dev login (jangan aktif di production)
+                // ✅ Fallback dev login (for non-production)
                 if (process.env.NODE_ENV !== "production" && credentials.email && credentials.nik) {
                     return {
                         id: credentials.nik,
@@ -94,15 +104,18 @@ export const authOptions = {
 
     callbacks: {
         async jwt({ token, user }) {
-            // ✅ Login dari SSO (token dari eksternal)
+            // ✅ Login from SSO (token from external)
             if (user?.accessToken) {
                 token.accessToken = user.accessToken;
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
+                token.elearningId = user.elearningId || null;
+                token.elearningType = user.elearningType || null;
+                token.eventTag = user.eventTag || null;
             }
-            // ✅ Login manual (generate JWT untuk local use)
+            // ✅ Login manually (generate JWT for local use)
             else if (user) {
                 token.id = user.id;
                 token.name = user.name;
@@ -137,12 +150,18 @@ export const authOptions = {
             session.user.division = token.division;
             session.user.witel = token.witel;
             session.user.token = token.accessToken;
+
+            // Add elearning info to session
+            session.user.elearningId = token.elearningId || null;
+            session.user.elearningType = token.elearningType || null;
+            session.user.eventTag = token.eventTag || null;
+
             return session;
         },
     },
 
     pages: {
-        signIn: "/pages/login",
+        signIn: "/pages/login",  // Custom login page
         error: "/error",
     },
 };
