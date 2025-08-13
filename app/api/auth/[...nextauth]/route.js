@@ -4,9 +4,69 @@ import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+/** ============================
+ * Helpers
+ * ============================ */
+function mapExternalRole(role) {
+    if (!role) return "user";
+    const r = String(role).toLowerCase();
+    if (r === "digistar") return "user"; // permintaan kamu: samakan seperti 'user'
+    return r;
+}
+
+async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
+    // normalisasi gender
+    let g = "none";
+    if (gender === "MALE" || gender === "PRIA") g = "PRIA";
+    else if (gender === "FEMALE" || gender === "WANITA") g = "WANITA";
+
+    const role = mapExternalRole(externalRole);
+
+    // Pastikan cek user ada atau tidak
+    const [rows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
+    if (rows.length > 0) {
+        const user = rows[0];
+        const updates = [];
+        const params = [];
+
+        if (name && user.name !== name) { updates.push("name = ?"); params.push(name); }
+        if (user.role !== role) { updates.push("role = ?"); params.push(role); }
+        if (user.gender !== g) { updates.push("gender = ?"); params.push(g); }
+        if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
+
+        if (updates.length) {
+            params.push(user.id);
+            await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
+        }
+        return { ...user, name: name || user.name, role, gender: g, nik: user.nik || nik || null };
+    }
+
+    await db.query(
+        `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [name || email, email, "", role, 1, g, nik || null]
+    );
+    const [newRows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
+    return newRows[0];
+}
+
+function verifySsoToken(token) {
+    try {
+        const decoded = jwt.verify(token, process.env.NEXTAUTH_SECRET);
+        if (!decoded) throw new Error("Cannot decode token");
+        return decoded;
+    } catch (err) {
+        throw new Error("Invalid JWT token: " + err.message);
+    }
+}
+
+
+/** ============================
+ * NextAuth
+ * ============================ */
 export const authOptions = {
     providers: [
-        // 👉 Credentials (Login Manual)
+        // === Login manual (email/password) ===
         CredentialsProvider({
             id: "credentials",
             name: "Credentials",
@@ -20,14 +80,14 @@ export const authOptions = {
                         FROM users
                         LEFT JOIN divisions ON users.division_id = divisions.id
                         LEFT JOIN witels ON users.witel_id = witels.id
-                        WHERE users.email = ?`,
+                        WHERE users.email = ? LIMIT 1`,
                     [credentials.email]
                 );
 
                 if (rows.length === 0) throw new Error("User not found");
 
                 const user = rows[0];
-                const isValid = await bcrypt.compare(credentials.password, user.password);
+                const isValid = await bcrypt.compare(credentials.password, user.password || "");
                 if (!isValid) throw new Error("Invalid password");
 
                 return {
@@ -42,62 +102,53 @@ export const authOptions = {
             },
         }),
 
-        // 👉 SSO Provider
+        // === SSO (token di URL) ===
         CredentialsProvider({
             id: "sso",
             name: "SSO",
             credentials: {
                 token: { label: "JWT Token", type: "text" },
-                email: { label: "Email", type: "text" },
-                name: { label: "Name", type: "text" },
-                nik: { label: "NIK", type: "text" },
-                role: { label: "Role", type: "text" },
+                redirectUrl: { label: "Redirect Query", type: "text" },
             },
             async authorize(credentials) {
-                // ✅ Validasi token SSO
-                if (credentials?.token) {
-                    try {
-                        const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
-                        console.log("Decoded Token: ", decoded);
+                const token = credentials?.token;
+                if (!token) throw new Error("Missing SSO token");
 
-                        // Handling query params (elearning data)
-                        const queryParams = new URLSearchParams(credentials.redirectUrl);
-                        const elearningId = queryParams.get("elearning-id");
-                        const elearningType = queryParams.get("elearning-type");
-                        const eventTag = queryParams.get("event-tag");
+                // 1) Verifikasi token dari issuer (MDL/MyCoon)
+                const decoded = verifySsoToken(token);
 
-                        if (!elearningId || !elearningType || !eventTag) {
-                            console.log("Missing query params:", { elearningId, elearningType, eventTag });
-                            throw new Error("Missing elearning or event tag in query parameters");
-                        }
+                const email = decoded.email || decoded.sub;
+                if (!email) throw new Error("SSO token missing email");
 
-                        return {
-                            id: decoded.id,
-                            name: decoded.name,
-                            email: decoded.email,
-                            role: decoded.role,
-                            accessToken: credentials.token,
-                            elearningId,
-                            elearningType,
-                            eventTag,
-                        };
-                    } catch (err) {
-                        console.log("Error decoding JWT:", err);
-                        throw new Error("Invalid SSO token: " + err.message);
-                    }
+                const name = decoded.name || (email.includes("@") ? email.split("@")[0] : email);
+                const nik = decoded.id || null;
+                const role = decoded.role || "user";
+                const gender = decoded.gender || null;
+
+                // 2) Ambil elearning params dari redirectUrl
+                let elearningId = null, elearningType = null, eventTag = null;
+                if (credentials.redirectUrl) {
+                    const sp = new URLSearchParams(credentials.redirectUrl.replace(/^\?/, ""));
+                    elearningId = sp.get("elearning-id");
+                    elearningType = sp.get("elearning-type");
+                    eventTag = sp.get("event-tag");
                 }
 
-                // ✅ Fallback dev login (for non-production)
-                if (process.env.NODE_ENV !== "production" && credentials.email && credentials.nik) {
-                    return {
-                        id: credentials.nik,
-                        name: credentials.name,
-                        email: credentials.email,
-                        role: credentials.role || "user",
-                    };
-                }
+                // 3) Upsert user lokal
+                const user = await upsertUserFromSso({ email, name, externalRole: role, gender, nik });
 
-                return null;
+                // 4) Return ke NextAuth
+                return {
+                    id: user.id,
+                    name: user.name,
+                    email: user.email,
+                    role: user.role,
+                    profile_picture: user.profile_picture || null,
+                    accessToken: token,
+                    elearningId,
+                    elearningType,
+                    eventTag,
+                };
             },
         }),
     ],
@@ -106,59 +157,50 @@ export const authOptions = {
 
     session: {
         strategy: "jwt",
-        maxAge: 3 * 24 * 60 * 60, // 3 days
+        maxAge: 3 * 24 * 60 * 60, // 3 hari
     },
 
     callbacks: {
         async jwt({ token, user }) {
-            // ✅ Login from SSO (token from external)
-            if (user?.accessToken) {
-                token.accessToken = user.accessToken;
+            if (user) {
+                // Set informasi user terbaru
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
+                token.profile_picture = user.profile_picture || null;
+
+                // Token issuer (SSO) bila ada
+                if (user.accessToken) token.accessToken = user.accessToken;
+
+                // Info elearning
                 token.elearningId = user.elearningId || null;
                 token.elearningType = user.elearningType || null;
                 token.eventTag = user.eventTag || null;
-            }
-            // ✅ Login manually (generate JWT for local use)
-            else if (user) {
-                token.id = user.id;
-                token.name = user.name;
-                token.email = user.email;
-                token.role = user.role;
-                token.profile_picture = user.profile_picture;
-                token.division = user.division;
-                token.witel = user.witel;
 
-                // Simpan token untuk session
-                token.accessToken = jwt.sign(
-                    {
-                        id: user.id,
-                        email: user.email,
-                        role: user.role,
-                        sub: user.id?.toString(),
-                    },
+                // Buat token internal app (boleh dipakai untuk panggil API internal)
+                token.appToken = jwt.sign(
+                    { id: user.id, email: user.email, role: user.role, sub: String(user.id) },
                     process.env.NEXTAUTH_SECRET,
                     { expiresIn: "3d" }
                 );
             }
-
             return token;
         },
 
         async session({ session, token }) {
+            // Tambahkan field ke session
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
-            session.user.profile_picture = token.profile_picture;
-            session.user.division = token.division;
-            session.user.witel = token.witel;
-            session.user.token = token.accessToken;
+            session.user.profile_picture = token.profile_picture || null;
 
-            // Add elearning info to session
+            // Token internal & eksternal
+            session.user.token = token.appToken || null;
+            session.user.extToken = token.accessToken || null;
+
+            // Info elearning
             session.user.elearningId = token.elearningId || null;
             session.user.elearningType = token.elearningType || null;
             session.user.eventTag = token.eventTag || null;
@@ -168,11 +210,11 @@ export const authOptions = {
     },
 
     pages: {
-        signIn: "/pages/login",  // Custom login page
+        signIn: "/pages/login",
         error: "/error",
     },
 };
 
-// 👇 Export handler
+// Export handler (App Router)
 const handler = NextAuth(authOptions);
 export { handler as GET, handler as POST };

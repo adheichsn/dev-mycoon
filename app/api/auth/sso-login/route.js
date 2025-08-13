@@ -5,9 +5,14 @@ import { db } from "@/lib/db";
 export async function POST(req) {
     try {
         const body = await req.json();
+        console.log("Request body received in SSO API:", body);
         const { username, password } = body;
 
         // 🔐 Enkripsi password untuk SSO API eksternal
+        if (!password) {
+            return Response.json({ message: "Password is required" }, { status: 400 });
+        }
+
         const secretKey = process.env.SSO_SECRET_KEY;
         const iv = Buffer.alloc(16, 0);
         const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
@@ -22,7 +27,7 @@ export async function POST(req) {
                 "Content-Type": "application/json",
                 "Authorization": `Bearer ${process.env.EXTERNAL_API_TOKEN}`,
             },
-            body: JSON.stringify({ username, password: encrypted }),
+            body: JSON.stringify({ username, password: encrypted }),  // Kirimkan password terenkripsi
         });
 
         const data = await response.json();
