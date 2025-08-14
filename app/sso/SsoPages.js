@@ -1,4 +1,3 @@
-// app/sso/page.jsx
 "use client";
 import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
@@ -12,21 +11,16 @@ export default function SSOPage() {
     const elearnId = sp.get("elearning-id");
     const elearnType = sp.get("elearning-type");
 
+    const callbackUrl = sp.get("callbackUrl") || "/simulation";
+
     useEffect(() => {
         if (!token) {
-            window.location.href = "/login?error=missing_token";
+            window.location.replace("/pages/login?error=missing_token");
             return;
         }
 
-        const params = new URLSearchParams();
-        if (eventTag) params.set("event-tag", eventTag);
-        if (elearnId) params.set("elearning-id", elearnId);
-        if (elearnType) params.set("elearning-type", elearnType);
-
-        const callbackUrl = `/e-learning${params.toString() ? `?${params.toString()}` : ""}`;
-
-        // Kirim token + param tambahan ke Credentials Provider
-        signIn("credentials", {
+        // pakai provider "sso" (sesuai id CredentialsProvider di authOptions kamu)
+        signIn("sso", {
             token,
             eventTag,
             elearnId,
@@ -34,7 +28,7 @@ export default function SSOPage() {
             redirect: true,
             callbackUrl,
         });
-    }, [token, eventTag, elearnId, elearnType]);
+    }, [token, eventTag, elearnId, elearnType, callbackUrl]);
 
     return <p>Mengarahkan…</p>;
 }
