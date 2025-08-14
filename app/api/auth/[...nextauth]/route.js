@@ -203,16 +203,17 @@ export const authOptions = {
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture || null;
 
-            session.user.token = token.appToken || null;   // internal
-            session.user.extToken = token.accessToken || null; // bridge
-
+            // token internal (app) & bridge token dari SSO
+            session.user.token = token.appToken || null;
+            session.user.extToken = token.accessToken || null;
+            session.user.accessToken = token.accessToken || null;
             // expose elearning
             session.user.elearningId = token.elearningId || null;
             session.user.elearningType = token.elearningType || null;
             session.user.eventTag = token.eventTag || null;
 
             return session;
-        },
+        }
     },
 
     pages: {
