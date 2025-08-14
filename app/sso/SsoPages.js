@@ -1,27 +1,40 @@
+// app/sso/page.jsx
 "use client";
-
 import { useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 
-export default function SsoPage() {
+export default function SSOPage() {
     const sp = useSearchParams();
+    const token = sp.get("token");
+
+    const eventTag = sp.get("event-tag");
+    const elearnId = sp.get("elearning-id");
+    const elearnType = sp.get("elearning-type");
 
     useEffect(() => {
-        const token = sp.get("token");
         if (!token) {
-            window.location.href = "/error?reason=missing_token";
+            window.location.href = "/login?error=missing_token";
             return;
         }
 
-        const redirectUrl = "?" + sp.toString();
+        const params = new URLSearchParams();
+        if (eventTag) params.set("event-tag", eventTag);
+        if (elearnId) params.set("elearning-id", elearnId);
+        if (elearnType) params.set("elearning-type", elearnType);
 
-        signIn("sso", { token, redirectUrl, redirect: true });
-    }, [sp]);
+        const callbackUrl = `/e-learning${params.toString() ? `?${params.toString()}` : ""}`;
 
-    return (
-        <main style={{ padding: 24 }}>
-            <p>Memproses SSO…</p>
-        </main>
-    );
+        // Kirim token + param tambahan ke Credentials Provider
+        signIn("credentials", {
+            token,
+            eventTag,
+            elearnId,
+            elearnType,
+            redirect: true,
+            callbackUrl,
+        });
+    }, [token, eventTag, elearnId, elearnType]);
+
+    return <p>Mengarahkan…</p>;
 }

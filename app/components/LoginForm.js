@@ -36,91 +36,92 @@ export default function LoginForm() {
         return null;
     };
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setLoading(true);
+const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
 
-        if (!username || !password) {
-            setMessage("Semua field wajib diisi");
+    if (!username || !password) {
+        setMessage("Semua field wajib diisi");
+        setType("error");
+        setOpen(true);
+        setLoading(false);
+        return;
+    }
+
+    const endpoint = loginMethod === "sso" ? "/api/auth/sso-login" : "/api/auth/login";
+
+    try {
+        const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                username: loginMethod === "sso" ? username : undefined,
+                email: loginMethod === "local" ? username : undefined,
+                password,
+            }),
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+            setMessage(data.message || "Gagal login");
             setType("error");
             setOpen(true);
-            setLoading(false);
             return;
         }
 
-        const endpoint = loginMethod === "sso" ? "/api/auth/sso-login" : "/api/auth/login";
+        const token = data.token || data.data?.token;
 
-        try {
-            const res = await fetch(endpoint, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    username: loginMethod === "sso" ? username : undefined,
-                    email: loginMethod === "local" ? username : undefined,
-                    password,
-                }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                setMessage(data.message || "Gagal login");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            const token = data.token || data.data?.token;
-
-            if (!token) {
-                setMessage("Login sukses tapi token tidak ditemukan");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            localStorage.setItem("accessToken", token);
-            if (loginMethod === "sso") {
-                await signIn("sso", {
-                    token,
-                    email: data.data?.email,
-                    name: data.data?.name,
-                    nik: data.data?.nik,
-                    role: data.data?.role,
-                    redirect: false,
-                });
-            } else {
-                await signIn("credentials", {
-                    token,
-                    email: username,
-                    password,
-                    redirect: false,
-                });
-            }
-
-            const session = await waitForSession();
-            if (!session?.user) {
-                setMessage("Login berhasil tapi session belum aktif");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            setMessage("Login berhasil. Mengarahkan...");
-            setType("success");
-            setOpen(true);
-
-            setTimeout(() => {
-                window.location.href = session.user.role === "admin" ? "/dashboard" : "/simulation";
-            }, 1000);
-        } catch (err) {
-            setMessage("Gagal login: " + err.message);
+        if (!token) {
+            setMessage("Login sukses tapi token tidak ditemukan");
             setType("error");
             setOpen(true);
-        } finally {
-            setLoading(false);
+            return;
         }
-    };
+
+        localStorage.setItem("accessToken", token);
+        if (loginMethod === "sso") {
+            await signIn("sso", {
+                token,
+                email: data.data?.email,
+                name: data.data?.name,
+                nik: data.data?.nik,
+                role: data.data?.role,
+                redirect: false,  // Mengatur redirect di sini
+            });
+        } else {
+            await signIn("credentials", {
+                token,
+                email: username,
+                password,
+                redirect: false,  // Mengatur redirect di sini
+            });
+        }
+
+        const session = await waitForSession();
+        if (!session?.user) {
+            setMessage("Login berhasil tapi session belum aktif");
+            setType("error");
+            setOpen(true);
+            return;
+        }
+
+        setMessage("Login berhasil. Mengarahkan...");
+        setType("success");
+        setOpen(true);
+
+        // Ganti window.location.href dengan router.push()
+        router.push(session.user.role === "admin" ? "/dashboard" : "/simulation");
+
+    } catch (err) {
+        setMessage("Gagal login: " + err.message);
+        setType("error");
+        setOpen(true);
+    } finally {
+        setLoading(false);
+    }
+};
+
 
     return (
         <div className="flex min-h-screen w-full">

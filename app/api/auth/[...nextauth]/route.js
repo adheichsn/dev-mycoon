@@ -10,15 +10,16 @@ import jwt from "jsonwebtoken";
 function mapExternalRole(role) {
     if (!role) return "user";
     const r = String(role).toLowerCase();
-    if (r === "digistar") return "user"; // permintaan kamu: samakan seperti 'user'
+    if (r === "digistar") return "user";
     return r;
 }
 
 async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
     // normalisasi gender
     let g = "none";
-    if (gender === "MALE" || gender === "PRIA") g = "PRIA";
-    else if (gender === "FEMALE" || gender === "WANITA") g = "WANITA";
+    const gUp = (gender || "").toString().toUpperCase();
+    if (gUp === "MALE" || gUp === "PRIA") g = "PRIA";
+    else if (gUp === "FEMALE" || gUp === "WANITA") g = "WANITA";
 
     const role = mapExternalRole(externalRole);
 
@@ -50,23 +51,31 @@ async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
     return newRows[0];
 }
 
+// verifikasi token SSO
 function verifySsoToken(token) {
+    const ssoSecret = process.env.SSO_SHARED_SECRET;
+    if (!ssoSecret) {
+        throw new Error("Missing SSO_SHARED_SECRET");
+    }
     try {
-        const decoded = jwt.verify(token, process.env.NEXTAUTH_SECRET);
+        const decoded = jwt.verify(token, ssoSecret, {
+            algorithms: ["HS256"],
+            issuer: process.env.SSO_EXPECTED_ISS || "mydigilearn",
+            audience: process.env.SSO_EXPECTED_AUD || "smarteye",
+        });
         if (!decoded) throw new Error("Cannot decode token");
         return decoded;
     } catch (err) {
-        throw new Error("Invalid JWT token: " + err.message);
+        throw new Error("Invalid SSO JWT token: " + err.message);
     }
 }
-
 
 /** ============================
  * NextAuth
  * ============================ */
 export const authOptions = {
     providers: [
-        // === Login manual (email/password) ===
+        // === Login manual
         CredentialsProvider({
             id: "credentials",
             name: "Credentials",
@@ -108,20 +117,21 @@ export const authOptions = {
             name: "SSO",
             credentials: {
                 token: { label: "JWT Token", type: "text" },
-                redirectUrl: { label: "Redirect Query", type: "text" },
+                redirectUrl: { label: "Redirect Query", type: "text" }, // ex: "?event-tag=...&elearning-id=...&elearning-type=..."
             },
             async authorize(credentials) {
                 const token = credentials?.token;
                 if (!token) throw new Error("Missing SSO token");
 
-                // 1) Verifikasi token dari issuer (MDL/MyCoon)
+                // 1) Verifikasi token dari issuer Web 1
                 const decoded = verifySsoToken(token);
+                // console.log("Decoded SSO token:", decoded);
 
                 const email = decoded.email || decoded.sub;
                 if (!email) throw new Error("SSO token missing email");
 
                 const name = decoded.name || (email.includes("@") ? email.split("@")[0] : email);
-                const nik = decoded.id || null;
+                const nik = decoded.id || decoded.nik || null;
                 const role = decoded.role || "user";
                 const gender = decoded.gender || null;
 
@@ -137,7 +147,7 @@ export const authOptions = {
                 // 3) Upsert user lokal
                 const user = await upsertUserFromSso({ email, name, externalRole: role, gender, nik });
 
-                // 4) Return ke NextAuth
+                // 4) Return ke NextAuth (termasuk elearning params & access token agar bisa dipakai di callbacks)
                 return {
                     id: user.id,
                     name: user.name,
@@ -173,10 +183,10 @@ export const authOptions = {
                 // Token issuer (SSO) bila ada
                 if (user.accessToken) token.accessToken = user.accessToken;
 
-                // Info elearning
-                token.elearningId = user.elearningId || null;
-                token.elearningType = user.elearningType || null;
-                token.eventTag = user.eventTag || null;
+                // Simpan info elearning dari authorize("sso")
+                token.elearningId = user.elearningId ?? token.elearningId ?? null;
+                token.elearningType = user.elearningType ?? token.elearningType ?? null;
+                token.eventTag = user.eventTag ?? token.eventTag ?? null;
 
                 // Buat token internal app (boleh dipakai untuk panggil API internal)
                 token.appToken = jwt.sign(
@@ -200,7 +210,7 @@ export const authOptions = {
             session.user.token = token.appToken || null;
             session.user.extToken = token.accessToken || null;
 
-            // Info elearning
+            // 🔧 EDIT: expose info elearning ke session (aktifkan)
             session.user.elearningId = token.elearningId || null;
             session.user.elearningType = token.elearningType || null;
             session.user.eventTag = token.eventTag || null;
