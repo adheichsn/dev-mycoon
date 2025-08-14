@@ -23,7 +23,7 @@ async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
 
     const role = mapExternalRole(externalRole);
 
-    // Pastikan cek user ada atau tidak
+    // cek user
     const [rows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
     if (rows.length > 0) {
         const user = rows[0];
@@ -44,27 +44,18 @@ async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
 
     await db.query(
         `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [name || email, email, "", role, 1, g, nik || null]
     );
     const [newRows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
     return newRows[0];
 }
 
-// verifikasi token SSO
 function verifySsoToken(token) {
-    const ssoSecret = process.env.SSO_SHARED_SECRET;
-    if (!ssoSecret) {
-        throw new Error("Missing SSO_SHARED_SECRET");
-    }
+    const secret = process.env.NEXTAUTH_SECRET;
+    if (!secret) throw new Error("Missing NEXTAUTH_SECRET");
     try {
-        const decoded = jwt.verify(token, ssoSecret, {
-            algorithms: ["HS256"],
-            issuer: process.env.SSO_EXPECTED_ISS || "mydigilearn",
-            audience: process.env.SSO_EXPECTED_AUD || "smarteye",
-        });
-        if (!decoded) throw new Error("Cannot decode token");
-        return decoded;
+        return jwt.verify(token, secret, { algorithms: ["HS256"] });
     } catch (err) {
         throw new Error("Invalid SSO JWT token: " + err.message);
     }
@@ -75,7 +66,7 @@ function verifySsoToken(token) {
  * ============================ */
 export const authOptions = {
     providers: [
-        // === Login manual
+        // === Login manual (email/password)
         CredentialsProvider({
             id: "credentials",
             name: "Credentials",
@@ -117,15 +108,21 @@ export const authOptions = {
             name: "SSO",
             credentials: {
                 token: { label: "JWT Token", type: "text" },
-                redirectUrl: { label: "Redirect Query", type: "text" }, // ex: "?event-tag=...&elearning-id=...&elearning-type=..."
+
+                // opsional: bisa dikirim langsung dari /sso page
+                eventTag: { label: "event-tag", type: "text" },
+                elearnId: { label: "elearning-id", type: "text" },
+                elearnType: { label: "elearning-type", type: "text" },
+
+                // opsional cara lama: kirim semua query sebagai string
+                redirectUrl: { label: "Redirect Query", type: "text" },
             },
             async authorize(credentials) {
                 const token = credentials?.token;
                 if (!token) throw new Error("Missing SSO token");
 
-                // 1) Verifikasi token dari issuer Web 1
+                // 1) Verifikasi token dengan NEXTAUTH_SECRET
                 const decoded = verifySsoToken(token);
-                // console.log("Decoded SSO token:", decoded);
 
                 const email = decoded.email || decoded.sub;
                 if (!email) throw new Error("SSO token missing email");
@@ -135,19 +132,22 @@ export const authOptions = {
                 const role = decoded.role || "user";
                 const gender = decoded.gender || null;
 
-                // 2) Ambil elearning params dari redirectUrl
-                let elearningId = null, elearningType = null, eventTag = null;
-                if (credentials.redirectUrl) {
-                    const sp = new URLSearchParams(credentials.redirectUrl.replace(/^\?/, ""));
-                    elearningId = sp.get("elearning-id");
-                    elearningType = sp.get("elearning-type");
-                    eventTag = sp.get("event-tag");
+                // 2) Ambil elearning params
+                let eventTag = credentials?.eventTag ?? null;
+                let elearningId = credentials?.elearnId ?? null;
+                let elearningType = credentials?.elearnType ?? null;
+
+                if ((!eventTag || !elearningId || !elearningType) && credentials?.redirectUrl) {
+                    const sp = new URLSearchParams(String(credentials.redirectUrl).replace(/^\?/, ""));
+                    eventTag = eventTag ?? sp.get("event-tag");
+                    elearningId = elearningId ?? sp.get("elearning-id");
+                    elearningType = elearningType ?? sp.get("elearning-type");
                 }
 
                 // 3) Upsert user lokal
                 const user = await upsertUserFromSso({ email, name, externalRole: role, gender, nik });
 
-                // 4) Return ke NextAuth (termasuk elearning params & access token agar bisa dipakai di callbacks)
+                // 4) Return ke NextAuth
                 return {
                     id: user.id,
                     name: user.name,
@@ -173,22 +173,20 @@ export const authOptions = {
     callbacks: {
         async jwt({ token, user }) {
             if (user) {
-                // Set informasi user terbaru
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
                 token.profile_picture = user.profile_picture || null;
 
-                // Token issuer (SSO) bila ada
                 if (user.accessToken) token.accessToken = user.accessToken;
 
-                // Simpan info elearning dari authorize("sso")
+                // elearning params
                 token.elearningId = user.elearningId ?? token.elearningId ?? null;
                 token.elearningType = user.elearningType ?? token.elearningType ?? null;
                 token.eventTag = user.eventTag ?? token.eventTag ?? null;
 
-                // Buat token internal app (boleh dipakai untuk panggil API internal)
+                // token internal app
                 token.appToken = jwt.sign(
                     { id: user.id, email: user.email, role: user.role, sub: String(user.id) },
                     process.env.NEXTAUTH_SECRET,
@@ -199,18 +197,16 @@ export const authOptions = {
         },
 
         async session({ session, token }) {
-            // Tambahkan field ke session
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
             session.user.profile_picture = token.profile_picture || null;
 
-            // Token internal & eksternal
-            session.user.token = token.appToken || null;
-            session.user.extToken = token.accessToken || null;
+            session.user.token = token.appToken || null;   // internal
+            session.user.extToken = token.accessToken || null; // bridge
 
-            // 🔧 EDIT: expose info elearning ke session (aktifkan)
+            // expose elearning
             session.user.elearningId = token.elearningId || null;
             session.user.elearningType = token.elearningType || null;
             session.user.eventTag = token.eventTag || null;
