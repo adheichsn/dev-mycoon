@@ -104,6 +104,21 @@ export async function POST(req) {
         user = JSON.parse(JSON.stringify(user));
         const userId = user.id;
 
+        try {
+            const externalRole = extUser?.role || null;
+
+            if (eventTag || elearnId || elearnType || externalRole) {
+                await db.query(
+                    `INSERT INTO elearning_events
+                    (user_id, event_tag, elearning_id, elearning_type, external_role, source)
+                    VALUES (?, ?, ?, ?, ?, 'sso')`,
+                    [userId, eventTag || null, elearnId || null, elearnType || null, externalRole]
+                );
+            }
+        } catch (e) {
+            console.warn("Failed to insert elearning_events:", e?.message || e);
+        }
+
         if (!userId) {
             return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
         }

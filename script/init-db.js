@@ -35,9 +35,9 @@ async function initializeDatabase() {
                 division_id INT,
                 witel_id INT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                elearning_id INT DEFAULT NULL,  -- Menambahkan kolom elearning_id
-                elearning_type VARCHAR(255) DEFAULT NULL,  -- Menambahkan kolom elearning_type
-                event_tag VARCHAR(255) DEFAULT NULL,  -- Menambahkan kolom event_tag
+                elearning_id INT DEFAULT NULL,
+                elearning_type VARCHAR(255) DEFAULT NULL,
+                event_tag VARCHAR(255) DEFAULT NULL,
                 FOREIGN KEY (division_id) REFERENCES divisions(id) ON DELETE SET NULL,
                 FOREIGN KEY (witel_id) REFERENCES witels(id) ON DELETE SET NULL
             )
@@ -63,25 +63,23 @@ async function initializeDatabase() {
         for (const division of divisionsData) {
             await connection.execute(`
                 INSERT INTO divisions (name)
-                VALUES (?)
-                ON DUPLICATE KEY UPDATE name=name
+                VALUES (?) ON DUPLICATE KEY UPDATE name=name
             `, [division.name]);
 
-            const [divisionRows] = await connection.execute(`
+            const [[divisionRow]] = await connection.execute(`
                 SELECT id FROM divisions WHERE name = ?
             `, [division.name]);
-            const divisionId = divisionRows[0].id;
 
             for (const witel of witelsData[division.name]) {
                 const [existing] = await connection.execute(`
                     SELECT 1 FROM witels WHERE name = ? AND division_id = ?
-                `, [witel, divisionId]);
+                `, [witel, divisionRow.id]);
 
                 if (existing.length === 0) {
                     await connection.execute(`
                         INSERT INTO witels (name, division_id)
                         VALUES (?, ?)
-                    `, [witel, divisionId]);
+                    `, [witel, divisionRow.id]);
                 }
             }
         }
@@ -97,6 +95,71 @@ async function initializeDatabase() {
             }
         };
 
+        await connection.execute(`
+            CREATE TABLE IF NOT EXISTS elearning_events (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                user_id INT NOT NULL,
+                event_tag VARCHAR(255) NULL,
+                elearning_id VARCHAR(100) NULL,
+                elearning_type VARCHAR(100) NULL,
+                source VARCHAR(50) DEFAULT 'sso',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                KEY idx_user_created (user_id, created_at),
+                KEY idx_tag (event_tag),
+                KEY idx_elearn (elearning_id, elearning_type),
+                CONSTRAINT fk_events_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        `);
+
+        // Tambahkan kolom external_role bila belum ada
+        const [colsEv] = await connection.query("SHOW COLUMNS FROM elearning_events");
+        if (!colsEv.some(c => c.Field === "external_role")) {
+            await connection.execute("ALTER TABLE elearning_events ADD COLUMN external_role VARCHAR(100) NULL AFTER elearning_type");
+            await connection.execute("CREATE INDEX idx_external_role ON elearning_events(external_role)");
+            console.log("✅ Kolom 'external_role' ditambahkan ke elearning_events.");
+        }
+
+        // Migrasi data dari users ke elearning_events (jika ada)
+        const [columns2] = await connection.query("SHOW COLUMNS FROM users");
+        const colSet = new Set(columns2.map(c => c.Field));
+        const hasAnyElearningCols = ["elearning_id", "elearning_type", "event_tag"].some(c => colSet.has(c));
+
+        if (hasAnyElearningCols) {
+            const [[cntEv]] = await connection.query("SELECT COUNT(*) AS c FROM elearning_events");
+            if (cntEv.c === 0) {
+                await connection.execute(`
+                    INSERT INTO elearning_events (user_id, event_tag, elearning_id, elearning_type, source, created_at)
+                    SELECT id, event_tag, CAST(elearning_id AS CHAR), elearning_type, 'migrated-from-users', created_at
+                    FROM users
+                    WHERE event_tag IS NOT NULL OR elearning_id IS NOT NULL OR elearning_type IS NOT NULL
+                `);
+                console.log("✅ Migrated users.elearning_* → elearning_events");
+            }
+            const dropIfExists = async (name) => {
+                if (colSet.has(name)) {
+                    await connection.query(`ALTER TABLE users DROP COLUMN ${name}`);
+                    console.log(`🧹 Dropped column '${name}' from users.`);
+                }
+            };
+            await dropIfExists("elearning_id");
+            await dropIfExists("elearning_type");
+            await dropIfExists("event_tag");
+        }
+
+        // Buat/Update view user_latest_elearning
+        await connection.execute(`
+            CREATE OR REPLACE VIEW user_latest_elearning AS
+            SELECT e1.*
+            FROM elearning_events e1
+            JOIN (
+                SELECT user_id, MAX(id) AS max_id
+                FROM elearning_events
+                GROUP BY user_id
+            ) mx ON mx.user_id = e1.user_id AND mx.max_id = e1.id
+        `);
+        console.log("✅ View 'user_latest_elearning' dibuat/diupdate.");
+
         await addColumn("username", "VARCHAR(100)");
         await addColumn("gender", "VARCHAR(20) DEFAULT 'none'");
         await addColumn("location", "VARCHAR(100)");
@@ -108,7 +171,7 @@ async function initializeDatabase() {
         await addColumn("profile_picture", "VARCHAR(255)");
         await addColumn("is_sso", "TINYINT(1) DEFAULT 0");
 
-        // 6. Create 'feedback' table
+        // 6. feedback
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS feedback (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -120,7 +183,7 @@ async function initializeDatabase() {
             )
         `);
 
-        // 7. Create 'badges' table
+        // 7. badges
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS badges (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -130,7 +193,7 @@ async function initializeDatabase() {
             )
         `);
 
-        // 8. Create 'user_badges' table
+        // 8. user_badges
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS user_badges (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -142,11 +205,8 @@ async function initializeDatabase() {
             )
         `);
 
-        // 9. Create default admin user if none exists
-        const [adminRows] = await connection.execute(
-            `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
-        );
-
+        // 9. default admin
+        const [adminRows] = await connection.execute(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`);
         if (adminRows.length === 0) {
             const hashedPassword = await bcrypt.hash("admin123", 10);
             await connection.execute(`
@@ -156,111 +216,99 @@ async function initializeDatabase() {
             console.log("✅ Akun admin default berhasil dibuat.");
         }
 
-        // 10. Seed default badges if empty
-        const [badgeRows] = await connection.query("SELECT COUNT(*) as count FROM badges");
-        if (badgeRows[0].count === 0) {
+        // 10. seed badges
+        const [[badgeCount]] = await connection.query("SELECT COUNT(*) as count FROM badges");
+        if (badgeCount.count === 0) {
             await connection.query(`
-                INSERT INTO badges (label, description, image_url)
-                VALUES 
-                    ('Consultative Master', 'Kamu sudah berada di level tertinggi! Konsisten menjaga standar consultative selling di setiap tahap membuatmu layak jadi mentor dan panutan bagi yang lain.', 'https://iili.io/3bjhR72.md.png'),
-                    ('Strategic Challenger', 'Kamu selalu gesit dan penuh inisiatif. Strategi yang kamu jalankan kuat dan berdampak, walau masih ada sedikit ruang untuk penyempurnaan di beberapa area.', 'https://iili.io/3bjhAdl.png'),
-                    ('Engaged Collaborator', 'Kamu menunjukkan komitmen yang kuat untuk terus bertumbuh. Ayo asah lagi teknik consultative sellingmu agar makin mantap di semua lini!', 'https://iili.io/3bjhTg4.png'),
-                    ('Learning Advocate', 'Kamu sedang membangun fondasi yang baik. Terus belajar dan kembangkan kemampuanmu potensi  besarmu siap untuk ditingkatkan!', 'https://iili.io/3bjhI1f.png')
+                INSERT INTO badges (label, description, image_url) VALUES 
+                ('Consultative Master', 'Kamu sudah berada di level tertinggi!', 'https://iili.io/3bjhR72.md.png'),
+                ('Strategic Challenger', 'Kamu selalu gesit dan penuh inisiatif.', 'https://iili.io/3bjhAdl.png'),
+                ('Engaged Collaborator', 'Kamu menunjukkan komitmen yang kuat.', 'https://iili.io/3bjhTg4.png'),
+                ('Learning Advocate', 'Kamu sedang membangun fondasi yang baik.', 'https://iili.io/3bjhI1f.png')
             `);
             console.log("✅ Data awal badges ditambahkan.");
         }
 
-        // 11. Create 'players' table
+        // 11-17. players, journals, scenes, dialogues, decisions, decision_options
         await connection.execute(`
-        CREATE TABLE IF NOT EXISTS players (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            user_id INT NOT NULL,
-            game_stage_progress VARCHAR(50),
-            target_company_selected VARCHAR(255),
-            ivca_company_result TEXT,
-            prospecting_and_profiling_score INT DEFAULT 0,
-            rapport_score INT DEFAULT 0,
-            probing_score INT DEFAULT 0,
-            solution_score INT DEFAULT 0,
-            objection_and_closing_score INT DEFAULT 0,
-            total_score INT DEFAULT 0, 
-            start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP, 
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            CREATE TABLE IF NOT EXISTS players (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                user_id INT NOT NULL,
+                game_stage_progress VARCHAR(50),
+                target_company_selected VARCHAR(255),
+                ivca_company_result TEXT,
+                prospecting_and_profiling_score INT DEFAULT 0,
+                rapport_score INT DEFAULT 0,
+                probing_score INT DEFAULT 0,
+                solution_score INT DEFAULT 0,
+                objection_and_closing_score INT DEFAULT 0,
+                total_score INT DEFAULT 0,
+                start_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
         `);
 
-        //  12. Create 'Players_Journal' table
         await connection.execute(`
             CREATE TABLE IF NOT EXISTS player_journals (
-            id INT AUTO_INCREMENT PRIMARY KEY,
-            player_id INT NOT NULL,
-            game_stage VARCHAR(50),
-            content TEXT,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                player_id INT NOT NULL,
+                game_stage VARCHAR(50),
+                content TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
             )
         `);
 
-        // 13. Create 'scenes' table
         await connection.execute(`
-        CREATE TABLE IF NOT EXISTS scenes (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_identity VARCHAR(50) UNIQUE,
-        stage VARCHAR(50),
-        scene_progress VARCHAR(50),
-        introduction_story TEXT,
-        knowledge_gain TEXT,
-        agent_ai_hint TEXT
-    )
-`);
+            CREATE TABLE IF NOT EXISTS scenes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                scene_identity VARCHAR(50) UNIQUE,
+                stage VARCHAR(50),
+                scene_progress VARCHAR(50),
+                introduction_story TEXT,
+                knowledge_gain TEXT,
+                agent_ai_hint TEXT
+            )
+        `);
 
-        // 14. Create 'dialogues' table
         await connection.execute(`
-        CREATE TABLE IF NOT EXISTS dialogues (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_id INT NOT NULL,
-        speaker_name VARCHAR(50),
-        narration_text TEXT,
-        FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
-    )
-`);
+            CREATE TABLE IF NOT EXISTS dialogues (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                scene_id INT NOT NULL,
+                speaker_name VARCHAR(50),
+                narration_text TEXT,
+                FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            )
+        `);
 
-        // 15. Create 'decisions' table
         await connection.execute(`
-        CREATE TABLE IF NOT EXISTS decisions (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_id INT NOT NULL,
-        question TEXT,
-        FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
-    )
-`);
+            CREATE TABLE IF NOT EXISTS decisions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                scene_id INT NOT NULL,
+                question TEXT,
+                FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            )
+        `);
 
-        // 16. Create 'decision_options' table
         await connection.execute(`
-        CREATE TABLE IF NOT EXISTS decision_options (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        decision_id INT NOT NULL,
-        option_text TEXT,
-        score INT,
-        next_scene_identity VARCHAR(50),
-        FOREIGN KEY (decision_id) REFERENCES decisions(id) ON DELETE CASCADE
-    )
-`);
+            CREATE TABLE IF NOT EXISTS decision_options (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                decision_id INT NOT NULL,
+                option_text TEXT,
+                score INT,
+                next_scene_identity VARCHAR(50),
+                FOREIGN KEY (decision_id) REFERENCES decisions(id) ON DELETE CASCADE
+            )
+        `);
 
-        // 17. Tambahkan kolom JSON opsional untuk menyimpan full skenario mentah
         const [sceneCols] = await connection.query("SHOW COLUMNS FROM players");
-        const sceneColNames = sceneCols.map(col => col.Field);
-        if (!sceneColNames.includes("scenario_json")) {
-            await connection.execute(`
-        ALTER TABLE players ADD COLUMN scenario_json JSON
-    `);
+        if (!sceneCols.some(col => col.Field === "scenario_json")) {
+            await connection.execute(`ALTER TABLE players ADD COLUMN scenario_json JSON`);
             console.log("✅ Kolom 'scenario_json' ditambahkan ke tabel players.");
         }
 
         console.log("✅ Inisialisasi database selesai.");
-
-        // Exit process successfully after init finishes
         process.exit(0);
     } catch (error) {
         console.error("❌ Gagal inisialisasi database:", error);
