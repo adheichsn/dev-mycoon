@@ -18,6 +18,7 @@ export default async function ParticipantsPage({ searchParams }) {
         elearnType: sp.elearnType || "",
         eventTag: sp.eventTag || "",
         q: sp.q || "",
+        hasStage: sp.hasStage || "",
     };
 
     return <ParticipantsView initialFilters={initial} />;

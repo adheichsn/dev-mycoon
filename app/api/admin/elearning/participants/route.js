@@ -7,68 +7,90 @@ export async function GET(req) {
     const elearnType = searchParams.get("elearnType") || null;
     const externalRole = searchParams.get("externalRole") || null;
     const q = searchParams.get("q") || null;
-    const hasStage = searchParams.get("hasStage");
+    const hasStage = searchParams.get("hasStage") || null;
 
     const baseSql = `
-        SELECT
-            u.id,
-            u.name,
-            u.email,
-            u.role AS app_role,
-            agg.external_role,
-            agg.elearning_id,
-            agg.elearning_type,
-            agg.latest_tag AS event_tag,
-            agg.last_seen,
-            agg.pretest_at,
-            agg.materi_at,
-            agg.posttest_at
-        FROM (
-            SELECT
-            e.user_id,
-            e.elearning_id,
-            MAX(e.created_at) AS last_seen,
-            MAX(CASE WHEN e.event_tag LIKE 'pretest%' THEN e.created_at END) AS pretest_at,
-            MAX(CASE WHEN e.event_tag LIKE 'materi%' OR e.event_tag LIKE 'material%' THEN e.created_at END) AS materi_at,
-            MAX(CASE WHEN e.event_tag LIKE 'posttest%' THEN e.created_at END) AS posttest_at,
-            SUBSTRING_INDEX(GROUP_CONCAT(e.event_tag ORDER BY e.id DESC), ',', 1) AS latest_tag,
-            SUBSTRING_INDEX(GROUP_CONCAT(e.elearning_type ORDER BY e.id DESC), ',', 1) AS elearning_type,
-            SUBSTRING_INDEX(GROUP_CONCAT(e.external_role ORDER BY e.id DESC), ',', 1) AS external_role
-        FROM elearning_events e
-        GROUP BY e.user_id, e.elearning_id
-        ) agg
-            JOIN users u ON u.id = agg.user_id
+    SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.role AS app_role,
+
+        latest.external_role,
+        latest.elearning_id,
+        latest.elearning_type,
+        latest.event_tag AS event_tag,
+        latest.created_at AS last_seen,
+
+        pre.created_at     AS pretest_at,
+        pre.score          AS pretest_score,
+
+        mat.created_at     AS materi_at,
+        mat.score          AS materi_score,
+
+        post.created_at    AS posttest_at,
+        post.score         AS posttest_score
+
+    FROM
+        (SELECT DISTINCT user_id, elearning_id FROM elearning_events) x
+        JOIN users u ON u.id = x.user_id
+
+        JOIN (
+            SELECT e1.*
+            FROM elearning_events e1
+            JOIN (
+            SELECT user_id, elearning_id, MAX(id) AS max_id
+            FROM elearning_events
+            GROUP BY user_id, elearning_id
+            ) mx ON mx.user_id = e1.user_id AND mx.elearning_id = e1.elearning_id AND mx.max_id = e1.id
+        ) latest ON latest.user_id = x.user_id AND latest.elearning_id = x.elearning_id
+
+        LEFT JOIN (
+            SELECT e1.*
+            FROM elearning_events e1
+            JOIN (
+            SELECT user_id, elearning_id, MAX(id) AS max_id
+            FROM elearning_events
+            WHERE event_tag LIKE 'pretest%'
+            GROUP BY user_id, elearning_id
+            ) mx ON mx.user_id = e1.user_id AND mx.elearning_id = e1.elearning_id AND mx.max_id = e1.id
+        ) pre ON pre.user_id = x.user_id AND pre.elearning_id = x.elearning_id
+
+        LEFT JOIN (
+            SELECT e1.*
+            FROM elearning_events e1
+            JOIN (
+            SELECT user_id, elearning_id, MAX(id) AS max_id
+            FROM elearning_events
+            WHERE event_tag LIKE 'materi%' OR event_tag LIKE 'material%'
+            GROUP BY user_id, elearning_id
+            ) mx ON mx.user_id = e1.user_id AND mx.elearning_id = e1.elearning_id AND mx.max_id = e1.id
+        ) mat ON mat.user_id = x.user_id AND mat.elearning_id = x.elearning_id
+
+        LEFT JOIN (
+            SELECT e1.*
+            FROM elearning_events e1
+            JOIN (
+                SELECT user_id, elearning_id, MAX(id) AS max_id
+                FROM elearning_events
+                WHERE event_tag LIKE 'posttest%'
+                GROUP BY user_id, elearning_id
+            ) mx ON mx.user_id = e1.user_id AND mx.elearning_id = e1.elearning_id AND mx.max_id = e1.id
+        ) post ON post.user_id = x.user_id AND post.elearning_id = x.elearning_id
     `;
 
     const where = [];
     const params = [];
 
-    if (externalRole) {
-        where.push("agg.external_role = ?");
-        params.push(externalRole);
-    }
-    if (elearnType) {
-        where.push("agg.elearning_type = ?");
-        params.push(elearnType);
-    }
-    if (eventTag) {
-        where.push("agg.latest_tag LIKE ?");
-        params.push(`${eventTag}%`);
-    }
-    if (q) {
-        where.push("(u.name LIKE ? OR u.email LIKE ?)");
-        params.push(`%${q}%`, `%${q}%`);
-    }
+    if (externalRole) { where.push("latest.external_role = ?"); params.push(externalRole); }
+    if (elearnType) { where.push("latest.elearning_type = ?"); params.push(elearnType); }
+    if (eventTag) { where.push("latest.event_tag LIKE ?"); params.push(`${eventTag}%`); }
+    if (q) { where.push("(u.name LIKE ? OR u.email LIKE ?)"); params.push(`%${q}%`, `%${q}%`); }
 
-    if (hasStage === "pretest") {
-        where.push("agg.pretest_at IS NOT NULL");
-    }
-    if (hasStage === "materi") {
-        where.push("agg.materi_at IS NOT NULL");
-    }
-    if (hasStage === "posttest") {
-        where.push("agg.posttest_at IS NOT NULL");
-    }
+    // filter stage presence (opsional)
+    if (hasStage === "pretest") where.push("pre.id IS NOT NULL");
+    if (hasStage === "materi") where.push("mat.id IS NOT NULL");
+    if (hasStage === "posttest") where.push("post.id IS NOT NULL");
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
@@ -76,7 +98,7 @@ export async function GET(req) {
         `
     ${baseSql}
     ${whereSql}
-    ORDER BY agg.last_seen DESC
+    ORDER BY latest.created_at DESC
     LIMIT 500
     `,
         params

@@ -1,4 +1,3 @@
-// app/api/auth/sso-login/route.js
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db } from "@/lib/db";

@@ -32,7 +32,7 @@ const menu = [
     { label: "Badges", href: "/dashboard/badges", icon: <EmojiEventsIcon /> },
     { label: "Feedback", href: "/dashboard/feedback", icon: <FeedbackIcon /> },
     { label: "Leaderboard", href: "/dashboard/leaderboard", icon: <LeaderboardIcon /> },
-    { label: "Participannts", href: "/dashboard/participants", icon: <AccountCircleIcon /> },
+    { label: "Participants", href: "/dashboard/participants", icon: <AccountCircleIcon /> },
     { label: "Profile", href: "/profile", icon: <AccountCircleIcon /> },
 ];
 

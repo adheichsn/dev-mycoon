@@ -110,7 +110,44 @@ async function initializeDatabase() {
                 KEY idx_elearn (elearning_id, elearning_type),
                 CONSTRAINT fk_events_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             )
+                ALTER TABLE elearning_events
+                ADD COLUMN score DECIMAL(10,2) NULL AFTER event_tag;
+
+                CREATE INDEX idx_stage_score ON elearning_events (event_tag, user_id, elearning_id, id);
         `);
+
+        // 2) Tambah kolom score kalau belum ada
+        const [colsEv2] = await connection.query("SHOW COLUMNS FROM elearning_events");
+        if (!colsEv2.some(c => c.Field === "score")) {
+            await connection.execute(`
+                ALTER TABLE elearning_events
+                ADD COLUMN score DECIMAL(10,2) NULL AFTER event_tag
+            `);
+            console.log("✅ Kolom 'score' ditambahkan ke elearning_events.");
+        }
+
+        // 3) Tambah index yang relevan kalau belum ada
+        // (a) index untuk query "latest per (user, course)"
+        const [idx1] = await connection.query(`
+            SHOW INDEX FROM elearning_events WHERE Key_name = 'idx_user_course_id'
+        `);
+        if (!idx1.length) {
+            await connection.execute(`
+                CREATE INDEX idx_user_course_id
+                ON elearning_events (user_id, elearning_id, id)
+            `);
+        }
+
+        // (b) index untuk stage-specific latest (pretest/materi/posttest)
+        const [idx2] = await connection.query(`
+            SHOW INDEX FROM elearning_events WHERE Key_name = 'idx_user_course_tag_id'
+        `);
+        if (!idx2.length) {
+            await connection.execute(`
+                CREATE INDEX idx_user_course_tag_id
+                ON elearning_events (user_id, elearning_id, event_tag, id)
+            `);
+        }
 
         // Tambahkan kolom external_role bila belum ada
         const [colsEv] = await connection.query("SHOW COLUMNS FROM elearning_events");

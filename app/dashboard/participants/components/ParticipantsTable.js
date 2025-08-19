@@ -1,16 +1,20 @@
+// ParticipantsTable.jsx
 "use client";
-
 import {
     Table, TableHead, TableBody, TableRow, TableCell, Paper, Chip, TableContainer,
 } from "@mui/material";
 
-function fmt(d) {
+function fmtDate(d) {
     if (!d) return "-";
     return new Intl.DateTimeFormat("id-ID", {
         dateStyle: "medium",
         timeStyle: "short",
         timeZone: "Asia/Jakarta",
     }).format(new Date(d));
+}
+function fmtScore(s) {
+    if (s == null) return "-";
+    return Number(s).toString();
 }
 
 export default function ParticipantsTable({ rows }) {
@@ -27,6 +31,7 @@ export default function ParticipantsTable({ rows }) {
                         <TableCell>Pretest</TableCell>
                         <TableCell>Materi</TableCell>
                         <TableCell>Posttest</TableCell>
+                        <TableCell>Event Terbaru</TableCell>
                         <TableCell>Last Seen</TableCell>
                     </TableRow>
                 </TableHead>
@@ -39,16 +44,30 @@ export default function ParticipantsTable({ rows }) {
                             <TableCell>{r.external_role ? <Chip label={r.external_role} size="small" /> : "-"}</TableCell>
 
                             <TableCell>
-                                {r.elearning_type && <Chip label={r.elearning_type} size="small" sx={{ mr: 0.5 }} />}
+                                {r.elearning_type && <Chip label={r.elearning_type} size="small" sx={{ mr: .5 }} />}
                                 {r.elearning_id && <Chip label={`ID:${r.elearning_id}`} size="small" />}
                             </TableCell>
 
-                            <TableCell>{fmt(r.pretest_at)}</TableCell>
-                            <TableCell>{fmt(r.materi_at)}</TableCell>
-                            <TableCell>{fmt(r.posttest_at)}</TableCell>
+                            {/* Pretest */}
+                            <TableCell>
+                                <Chip label={`Score: ${fmtScore(r.pretest_score)}`} size="small" sx={{ mr: .5 }} />
+                                <span>{fmtDate(r.pretest_at)}</span>
+                            </TableCell>
+
+                            {/* Materi */}
+                            <TableCell>
+                                <Chip label={`Score: ${fmtScore(r.materi_score)}`} size="small" sx={{ mr: .5 }} />
+                                <span>{fmtDate(r.materi_at)}</span>
+                            </TableCell>
+
+                            {/* Posttest */}
+                            <TableCell>
+                                <Chip label={`Score: ${fmtScore(r.posttest_score)}`} size="small" sx={{ mr: .5 }} />
+                                <span>{fmtDate(r.posttest_at)}</span>
+                            </TableCell>
 
                             <TableCell>{r.event_tag ? <Chip label={r.event_tag} size="small" /> : "-"}</TableCell>
-                            <TableCell>{fmt(r.last_seen)}</TableCell>
+                            <TableCell>{fmtDate(r.last_seen)}</TableCell>
                         </TableRow>
                     ))}
                 </TableBody>
