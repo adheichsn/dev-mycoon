@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 
 function sanitizeCallbackUrl(raw, fallback = "/simulation") {
@@ -9,17 +9,16 @@ function sanitizeCallbackUrl(raw, fallback = "/simulation") {
         if (!raw) return fallback;
         if (raw.startsWith("/")) return raw;
         const u = new URL(raw, window.location.origin);
-        if (u.origin === window.location.origin) {
-            return u.pathname + u.search + u.hash;
-        }
-        return fallback;
+        return u.origin === window.location.origin ? (u.pathname + u.search + u.hash) : fallback;
     } catch {
         return fallback;
     }
 }
 
 export default function SsoPage() {
+    const router = useRouter();
     const sp = useSearchParams();
+
     const token = sp.get("token");
     const eventTag = sp.get("event-tag");
     const elearnId = sp.get("elearning-id");
@@ -29,31 +28,42 @@ export default function SsoPage() {
     const called = useRef(false);
 
     useEffect(() => {
-        if (!token) {
-            window.location.replace("/pages/login?error=missing_token");
-            return;
-        }
-        if (called.current) return;
-        called.current = true;
+        (async () => {
+            if (!token) {
+                window.location.replace("/pages/login?error=missing_token");
+                return;
+            }
+            if (called.current) return;
+            called.current = true;
 
-        try {
-            localStorage.setItem("token", token);
-            if (eventTag) localStorage.setItem("event-tag", eventTag);
-            if (elearnId) localStorage.setItem("elearning-id", elearnId);
-            if (elearnType) localStorage.setItem("elearning-type", elearnType);
-        } catch (e) {
-            console.error("Failed writing to localStorage:", e);
-        }
+            try {
+                localStorage.setItem("token", token);
+                if (eventTag) localStorage.setItem("event-tag", eventTag);
+                if (elearnId) localStorage.setItem("elearning-id", elearnId);
+                if (elearnType) localStorage.setItem("elearning-type", elearnType);
+            } catch { }
 
-        signIn("sso", {
-            token,
-            eventTag,
-            elearnId,
-            elearnType,
-            redirect: true,
-            callbackUrl,
-        });
-    }, [token, eventTag, elearnId, elearnType, callbackUrl]);
+            // 👉 kunci: redirect:false lalu redirect manual
+            const res = await signIn("sso", {
+                token,
+                eventTag,
+                elearnId,
+                elearnType,
+                redirect: false,
+                callbackUrl, // tetap kirim agar NextAuth generate url yang benar
+            });
+
+            // res: { error?: string, ok?: boolean, status?: number, url?: string }
+            if (res?.error) {
+                window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
+                return;
+            }
+
+            // gunakan url dari NextAuth jika ada, fallback ke callbackUrl
+            const target = res?.url || callbackUrl || "/simulation";
+            router.replace(target);
+        })();
+    }, [router, token, eventTag, elearnId, elearnType, callbackUrl]);
 
     return <p>Mengarahkan…</p>;
 }
