@@ -31,7 +31,7 @@ export default function ParticipantsView({ initialFilters }) {
     async function loadAll() {
         setLoading(true);
         const [res1, res2] = await Promise.all([
-            fetch(`/api/admin/elearning/participants${qs ? `?${qs}` : ""}`, { cache: "no-store" }),
+            fetch(`/api/admin/elearning/participants-by-tag${qs ? `?${qs}` : ""}`, { cache: "no-store" }),
             fetch(`/api/admin/elearning/summary`, { cache: "no-store" }),
         ]);
         const [{ data }, s] = await Promise.all([res1.json(), res2.json()]);
@@ -57,7 +57,7 @@ export default function ParticipantsView({ initialFilters }) {
         <Container maxWidth="2xl" sx={{ py: 4 }}>
             <Stack spacing={3}>
                 <Typography variant="h5" fontWeight={700}>
-                    Participants (Latest Context)
+                    Participants
                 </Typography>
 
                 <Grid container spacing={2}>
