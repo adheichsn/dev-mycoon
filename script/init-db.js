@@ -95,32 +95,32 @@ async function initializeDatabase() {
             }
         };
 
-await connection.execute(`
-  CREATE TABLE IF NOT EXISTS elearning_events (
-    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-    user_id INT NOT NULL,
-    event_tag VARCHAR(255) NULL,
-    elearning_id VARCHAR(100) NULL,
-    elearning_type VARCHAR(100) NULL,
-    source VARCHAR(50) DEFAULT 'sso',
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (id),
-    KEY idx_user_created (user_id, created_at),
-    KEY idx_tag (event_tag),
-    KEY idx_elearn (elearning_id, elearning_type),
-    CONSTRAINT fk_events_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-  )
-`);
+        await connection.execute(`
+        CREATE TABLE IF NOT EXISTS elearning_events (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            user_id INT NOT NULL,
+            event_tag VARCHAR(255) NULL,
+            elearning_id VARCHAR(100) NULL,
+            elearning_type VARCHAR(100) NULL,
+            source VARCHAR(50) DEFAULT 'sso',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_user_created (user_id, created_at),
+            KEY idx_tag (event_tag),
+            KEY idx_elearn (elearning_id, elearning_type),
+            CONSTRAINT fk_events_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+        `);
 
-await connection.execute(`
-  ALTER TABLE elearning_events
-  ADD COLUMN score DECIMAL(10,2) NULL AFTER event_tag
-`);
+        await connection.execute(`
+            ALTER TABLE elearning_events
+            ADD COLUMN score DECIMAL(10,2) NULL AFTER event_tag
+        `);
 
-await connection.execute(`
-  CREATE INDEX idx_stage_score
-  ON elearning_events (event_tag, user_id, elearning_id, id)
-`);
+        await connection.execute(`
+            CREATE INDEX idx_stage_score
+            ON elearning_events (event_tag, user_id, elearning_id, id)
+        `);
 
         // Tambahkan kolom external_role bila belum ada
         const [colsEv] = await connection.query("SHOW COLUMNS FROM elearning_events");
