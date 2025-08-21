@@ -42,14 +42,10 @@ export async function POST(req) {
         const rawToken = (process.env.EXTERNAL_API_TOKEN || "").trim();
         const authHeader = rawToken.toLowerCase().startsWith("bearer ") ? rawToken : `Bearer ${rawToken}`;
 
-        const payload = { password: encrypted };
-        if (body?.email) {
-            payload.email = loginId;     // user kirim email
-        } else if (body?.nik) {
-            payload.nik = loginId;       // user kirim NIK
-        } else {
-            payload.username = loginId;  // default: username
-        }
+        const payload = {
+            username: loginId,
+            password: encrypted,
+        };
 
         const response = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
             method: "POST",
