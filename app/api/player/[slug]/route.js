@@ -3,7 +3,6 @@ import { NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import { writeSimulationScoresToEvents } from '@/app/utils/syncPlayersToEvents';
 
-// Util: ambil userId dari slug (angka langsung atau JWT)
 async function getUserIdFromSlug(slug) {
     if (/^\d+$/.test(slug)) return slug;
 
