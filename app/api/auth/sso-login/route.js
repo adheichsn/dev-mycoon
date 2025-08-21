@@ -2,94 +2,70 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db } from "@/lib/db";
 
+function parseScore(v) {
+    if (v == null) return null;
+    const n = Number(String(v).trim().replace(",", "."));
+    return Number.isFinite(n) ? n : null;
+}
+
 export async function POST(req) {
     try {
-        // --- Seamless params (opsional) ---
         const { searchParams, origin } = new URL(req.url);
         const wantRedirect = searchParams.get("redirect") === "1";
-        const hasCallback = searchParams.has("callbackUrl");            // biar JSON mode tetap bisa dipakai
+        const hasCallback = searchParams.has("callbackUrl");
         const callbackUrl = hasCallback ? searchParams.get("callbackUrl") : null;
-        const eventTag = searchParams.get("event-tag");
-        const elearnId = searchParams.get("elearning-id");
-        const elearnType = searchParams.get("elearning-type");
 
-        // --- Body: dukung username / email / nik ---
+        // konteks e-learning dari query
+        const eventTag = searchParams.get("event-tag") || null;
+        const elearnId = searchParams.get("elearning-id") || null;
+        const elearnType = searchParams.get("elearning-type") || null;
+        const score = parseScore(searchParams.get("score"));
+
         const body = await req.json();
-        console.log("SSO API body received:", {
-            ...body,
-            password: body?.password ? "***masked***" : undefined,
-        });
-
         const loginId = (body?.username ?? body?.email ?? body?.nik ?? "").toString().trim();
         const password = (body?.password ?? "").toString();
 
-        if (!loginId) {
-            return Response.json({ message: "\"username\" is required (or send 'email' / 'nik')" }, { status: 400 });
-        }
-        if (!password) {
-            return Response.json({ message: "Password is required" }, { status: 400 });
-        }
+        if (!loginId) return Response.json({ message: "\"username\" is required (or send 'email' / 'nik')" }, { status: 400 });
+        if (!password) return Response.json({ message: "Password is required" }, { status: 400 });
 
-        // 🔐 Enkripsi password (PERSIS seperti logic awalmu)
+        // encrypt password
         const secretKey = process.env.SSO_SECRET_KEY;
         const iv = Buffer.alloc(16, 0);
         const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
         let encrypted = cipher.update(password, 'utf8', 'hex');
         encrypted += cipher.final('hex');
 
-        // 🌐 Request ke API eksternal (format tetap)
+        // call API SSO eksternal
         const apiBaseUrl = (process.env.SSO_API_BASE_URL || "").replace(/\/+$/, "");
         const rawToken = (process.env.EXTERNAL_API_TOKEN || "").trim();
         const authHeader = rawToken.toLowerCase().startsWith("bearer ") ? rawToken : `Bearer ${rawToken}`;
 
-        const payload = {
-            username: loginId,
-            password: encrypted,
-        };
-
         const response = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": authHeader,
-            },
-            body: JSON.stringify(payload),
+            headers: { "Content-Type": "application/json", "Authorization": authHeader },
+            body: JSON.stringify({ username: loginId, password: encrypted }),
             cache: "no-store",
         });
 
         const rawText = await response.text();
-        let data;
-        try { data = JSON.parse(rawText); } catch { data = null; }
-
+        let data; try { data = JSON.parse(rawText); } catch { data = null; }
         if (!response.ok) {
-            // biar jelas kenapa 4xx/5xx dari SSO
-            console.error("SSO error detail:", {
-                status: response.status,
-                responseText: (rawText || "").slice(0, 800),
-            });
-            return Response.json(
-                { message: (data && (data.message || data.error)) || rawText || "SSO Login failed" },
-                { status: response.status }
-            );
+            console.error("SSO error detail:", { status: response.status, responseText: (rawText || "").slice(0, 800) });
+            return Response.json({ message: (data && (data.message || data.error)) || rawText || "SSO Login failed" }, { status: response.status });
         }
 
-        // === mapping user eksternal (tetap) ===
+        // mapping & sinkron user
         const extUser = (data && data.data) || {};
         const email = extUser.email;
         const name = extUser.name;
         const nik = extUser.nik || null;
-
-        // 👤 Gender Mapping (tetap)
         let gender = extUser.gender || "";
         gender = gender === "MALE" ? "PRIA" : gender === "FEMALE" ? "WANITA" : "none";
 
-        // 📦 Sinkronisasi user ke DB lokal (tetap: hanya update gender bila berubah)
         const [rows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
-
         let user;
         if (rows.length > 0) {
             user = rows[0];
-
             if (user.gender !== gender) {
                 await db.query("UPDATE users SET gender = ? WHERE id = ?", [gender, user.id]);
                 user.gender = gender;
@@ -102,43 +78,34 @@ export async function POST(req) {
             const [newRows] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
             user = newRows[0];
         }
-
-        // ✅ Unwrap RowDataPacket
         user = JSON.parse(JSON.stringify(user));
         const userId = user.id;
+        if (!userId) return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
 
-        try {
-            const externalRole = extUser?.role || null;
-
-            if (eventTag || elearnId || elearnType || externalRole) {
-                await db.query(
-                    `INSERT INTO elearning_events
-                    (user_id, event_tag, elearning_id, elearning_type, external_role, source)
-                    VALUES (?, ?, ?, ?, ?, 'sso')`,
-                    [userId, eventTag || null, elearnId || null, elearnType || null, externalRole]
-                );
-            }
-        } catch (e) {
-            console.warn("Failed to insert elearning_events:", e?.message || e);
-        }
-
-        if (!userId) {
-            return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
-        }
-
-        // 🔐 Generate JWT token untuk NextAuth (tetap)
+        // 🔐 token untuk next-auth
         const jwtToken = jwt.sign(
-            {
-                id: userId,
-                email: user.email,
-                name: user.name,
-                role: user.role,
-            },
+            { id: userId, email: user.email, name: user.name, role: user.role },
             process.env.NEXTAUTH_SECRET,
             { expiresIn: "3d" }
         );
 
-        // 🔁 SEAMLESS: redirect ke /sso bawa token+params, kalau diminta
+        // ❗ HAPUS insert event tanpa score.
+        // Kalau memang ada score pada saat login (jarang), simpan dengan score
+        try {
+            const externalRole = extUser?.role || null;
+            if (eventTag && score != null) {
+                await db.query(
+                    `INSERT INTO elearning_events
+                        (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, 'sso', NOW())`,
+                    [userId, String(eventTag).slice(0, 255), score, elearnId ?? null, elearnType ?? null, externalRole ?? null]
+                );
+            }
+        } catch (e) {
+            console.warn("Failed to insert elearning_events with score:", e?.message || e);
+        }
+
+        // redirect ke /sso bawa token + context (callbackUrl tetap dihormati)
         if (wantRedirect || hasCallback) {
             const qp = new URLSearchParams();
             qp.set("token", jwtToken);
@@ -149,25 +116,14 @@ export async function POST(req) {
 
             return new Response(null, {
                 status: 302,
-                headers: {
-                    Location: `${origin}/sso?${qp.toString()}`,
-                    "Cache-Control": "no-store",
-                },
+                headers: { Location: `${origin}/sso?${qp.toString()}`, "Cache-Control": "no-store" },
             });
         }
 
-        // ✅ JSON mode (tetap tersedia)
+        // mode JSON
         return Response.json({
             success: true,
-            data: {
-                id: userId,
-                email: user.email,
-                name: user.name,
-                role: user.role,
-                nik: user.nik,
-                gender: user.gender,
-                token: jwtToken,
-            },
+            data: { id: userId, email: user.email, name: user.name, role: user.role, nik: user.nik, gender: user.gender, token: jwtToken },
         });
     } catch (err) {
         console.error("SSO login error:", err);

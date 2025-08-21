@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 
 import { useEffect, useRef } from "react";
@@ -25,6 +26,23 @@ export default function SsoPage() {
     const callbackUrl = sanitizeCallbackUrl(sp.get("callbackUrl"));
 
     const called = useRef(false);
+
+    async function trackPing() {
+        if (!token || !eventTag) return;
+        const qp = new URLSearchParams();
+        qp.set("event-tag", eventTag);
+        if (elearnId) qp.set("elearning-id", elearnId);
+        if (elearnType) qp.set("elearning-type", elearnType);
+
+        try {
+            await fetch(`/api/admin/elearning/track?${qp.toString()}`, {
+                method: "GET",
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+            });
+        } catch {
+        }
+    }
 
     useEffect(() => {
         (async () => {
@@ -55,6 +73,8 @@ export default function SsoPage() {
                 window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
                 return;
             }
+
+            await trackPing();
 
             const target = res?.url || callbackUrl || "/simulation";
             window.location.replace(target);
