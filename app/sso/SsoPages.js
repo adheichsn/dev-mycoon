@@ -42,15 +42,22 @@ export default function SsoPage() {
                 if (elearnType) localStorage.setItem("elearning-type", elearnType);
             } catch { }
 
-            // Biarkan NextAuth yang handle redirect penuh
-            await signIn("sso", {
+            const res = await signIn("sso", {
                 token,
                 eventTag,
                 elearnId,
                 elearnType,
-                redirect: true,                     // <- auto-redirect oleh NextAuth
-                callbackUrl: callbackUrl || "/simulation",
+                redirect: false,
+                callbackUrl,
             });
+
+            if (res?.error) {
+                window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
+                return;
+            }
+
+            const target = res?.url || callbackUrl || "/simulation";
+            window.location.replace(target);
         })();
     }, [token, eventTag, elearnId, elearnType, callbackUrl]);
 

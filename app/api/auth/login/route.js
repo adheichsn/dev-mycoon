@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -47,7 +49,30 @@ export async function POST(req) {
             { expiresIn: "3d" }
         );
 
-        // Kirim response dengan token dan user info
+        // === Tambahan: set HttpOnly cookie supaya kebaca di middleware pada request berikutnya
+        try {
+            cookies().set("app-token", token, {
+                httpOnly: true,
+                sameSite: "lax",
+                secure: process.env.NODE_ENV === "production",
+                path: "/",
+                maxAge: 60 * 60 * 24 * 3, // 3 hari
+            });
+        } catch (_) {
+            // noop
+        }
+
+        // === Tambahan: dukung redirect langsung (default /simulation)
+        const { searchParams } = new URL(req.url);
+        const wantRedirect = searchParams.get("redirect") === "1";
+        const callbackUrl = searchParams.get("callbackUrl");
+        if (wantRedirect || callbackUrl) {
+            const target =
+                callbackUrl && callbackUrl.startsWith("/") ? callbackUrl : "/simulation";
+            return NextResponse.redirect(new URL(target, req.url));
+        }
+
+        // Kirim response dengan token dan user info (behavior lama tetap ada)
         return new Response(
             JSON.stringify({
                 message: "Login successful",
