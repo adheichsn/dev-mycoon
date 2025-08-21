@@ -2,59 +2,30 @@ import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
 
-async function readBodySmart(req) {
-    const ct = (req.headers.get("content-type") || "").toLowerCase();
-
-    // 1) JSON
-    if (ct.includes("application/json")) {
-        return (await req.json().catch(() => ({}))) || {};
-    }
-
-    // 2) x-www-form-urlencoded
-    if (ct.includes("application/x-www-form-urlencoded")) {
-        const text = await req.text();
-        const params = new URLSearchParams(text);
-        return Object.fromEntries(params.entries());
-    }
-
-    // 3) fallback: coba JSON, kalau gagal kosong
-    return (await req.json().catch(() => ({}))) || {};
-}
-
 export async function POST(req) {
     try {
         const { searchParams, origin } = new URL(req.url);
         const wantRedirect = searchParams.get("redirect") === "1";
         const hasCallback = searchParams.has("callbackUrl");
         const callbackUrl = hasCallback ? searchParams.get("callbackUrl") : null;
-        const eventTag = searchParams.get("event-tag") || null;
-        const elearnId = searchParams.get("elearning-id") || null;
-        const elearnType = searchParams.get("elearning-type") || null;
+        const eventTag = searchParams.get("event-tag");
+        const elearnId = searchParams.get("elearning-id");
+        const elearnType = searchParams.get("elearning-type");
 
-        // --- BACA BODY robust (JSON / form) ---
-        const body = await readBodySmart(req);
+        const body = await req.json();
+        console.log("SSO API body received:", {
+            ...body,
+            password: body?.password ? "***masked***" : undefined,
+        });
 
-        // --- Ambil kredensial dari BODY, fallback ke QUERY (untuk seamless) ---
-        // ⚠️ Passing password via query tidak disarankan untuk production. Pakai hanya jika terpaksa.
-        const loginId =
-            (body.username ?? body.email ?? body.nik ??
-                searchParams.get("username") ?? searchParams.get("email") ?? searchParams.get("nik") ?? ""
-            ).toString().trim();
-
-        const password =
-            (body.password ?? searchParams.get("password") ?? "").toString();
+        const loginId = (body?.username ?? body?.email ?? body?.nik ?? "").toString().trim();
+        const password = (body?.password ?? "").toString();
 
         if (!loginId) {
-            return Response.json(
-                { message: `"username" / "email" / "nik" is required` },
-                { status: 400 }
-            );
+            return Response.json({ message: "\"username\" / \"email\" / \"nik\" is required" }, { status: 400 });
         }
         if (!password) {
-            return Response.json(
-                { message: `Password is required` },
-                { status: 400 }
-            );
+            return Response.json({ message: "Password is required" }, { status: 400 });
         }
 
         // 🔐 Password encryption (JANGAN DIUBAH)
@@ -67,20 +38,16 @@ export async function POST(req) {
         // 🌐 External SSO API config
         const apiBaseUrl = (process.env.SSO_API_BASE_URL || "").replace(/\/+$/, "");
         const rawToken = (process.env.EXTERNAL_API_TOKEN || "").trim();
-        const authHeader = rawToken.toLowerCase().startsWith("bearer ")
-            ? rawToken
-            : `Bearer ${rawToken}`;
+        const authHeader = rawToken.toLowerCase().startsWith("bearer ") ? rawToken : `Bearer ${rawToken}`;
 
-        // ✨ Tentukan payload dinamis (prioritas: field yang benar-benar dikirim)
+        // ✨ Tentukan payload dinamis
         let payload = { password: encrypted };
-        if (body.email || searchParams.get("email")) {
-            payload.email = body.email ? String(body.email).trim() : searchParams.get("email");
-        } else if (body.nik || searchParams.get("nik")) {
-            payload.nik = body.nik ? String(body.nik).trim() : searchParams.get("nik");
+        if (body?.email) {
+            payload.email = loginId;
+        } else if (body?.nik) {
+            payload.nik = loginId;
         } else {
-            payload.username = body.username
-                ? String(body.username).trim()
-                : (searchParams.get("username") || loginId);
+            payload.username = loginId;
         }
 
         // 🔥 Request ke SSO
@@ -96,7 +63,11 @@ export async function POST(req) {
 
         const rawText = await response.text();
         let data;
-        try { data = JSON.parse(rawText); } catch { data = null; }
+        try {
+            data = JSON.parse(rawText);
+        } catch {
+            data = null;
+        }
 
         if (!response.ok) {
             console.error("SSO error detail:", {
@@ -104,7 +75,7 @@ export async function POST(req) {
                 responseText: (rawText || "").slice(0, 800),
             });
             return Response.json(
-                { message: (data && (data.message || data.error || data.code)) || rawText || "SSO Login failed" },
+                { message: (data && (data.message || data.error)) || rawText || "SSO Login failed" },
                 { status: response.status }
             );
         }
@@ -118,7 +89,6 @@ export async function POST(req) {
         let gender = extUser.gender || "";
         gender = gender === "MALE" ? "PRIA" : gender === "FEMALE" ? "WANITA" : "none";
 
-        // Sinkron ke users
         const [rows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
         let user;
         if (rows.length > 0) {
@@ -129,37 +99,42 @@ export async function POST(req) {
             }
         } else {
             await db.query(
-                `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                `INSERT INTO users (name, email, password, role, is_sso, gender, nik) VALUES (?, ?, ?, ?, ?, ?, ?)`,
                 [name, email, "", "user", 1, gender, nik]
             );
-            const [newRows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
+            const [newRows] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
             user = newRows[0];
         }
 
-        const userId = user?.id;
-        if (!userId) {
-            return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
-        }
+        user = JSON.parse(JSON.stringify(user));
+        const userId = user.id;
 
-        // catat elearning_events jika param ada
         try {
             const externalRole = extUser?.role || null;
             if (eventTag || elearnId || elearnType || externalRole) {
                 await db.query(
                     `INSERT INTO elearning_events
-           (user_id, event_tag, elearning_id, elearning_type, external_role, source, created_at)
-           VALUES (?, ?, ?, ?, ?, 'sso', NOW())`,
+            (user_id, event_tag, elearning_id, elearning_type, external_role, source)
+            VALUES (?, ?, ?, ?, ?, 'sso')`,
                     [userId, eventTag || null, elearnId || null, elearnType || null, externalRole]
                 );
             }
         } catch (e) {
-            console.warn("Failed to insert elearning_events via SSO:", e?.message || e);
+            console.warn("Failed to insert elearning_events:", e?.message || e);
+        }
+
+        if (!userId) {
+            return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
         }
 
         // 🔐 Generate JWT
         const jwtToken = jwt.sign(
-            { id: userId, email: user.email, name: user.name, role: user.role },
+            {
+                id: userId,
+                email: user.email,
+                name: user.name,
+                role: user.role,
+            },
             process.env.NEXTAUTH_SECRET,
             { expiresIn: "3d" }
         );
