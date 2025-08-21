@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 
 function sanitizeCallbackUrl(raw, fallback = "/simulation") {
@@ -16,7 +16,6 @@ function sanitizeCallbackUrl(raw, fallback = "/simulation") {
 }
 
 export default function SsoPage() {
-    const router = useRouter();
     const sp = useSearchParams();
 
     const token = sp.get("token");
@@ -43,27 +42,17 @@ export default function SsoPage() {
                 if (elearnType) localStorage.setItem("elearning-type", elearnType);
             } catch { }
 
-            // 👉 kunci: redirect:false lalu redirect manual
-            const res = await signIn("sso", {
+            // Biarkan NextAuth yang handle redirect penuh
+            await signIn("sso", {
                 token,
                 eventTag,
                 elearnId,
                 elearnType,
-                redirect: false,
-                callbackUrl, // tetap kirim agar NextAuth generate url yang benar
+                redirect: true,                     // <- auto-redirect oleh NextAuth
+                callbackUrl: callbackUrl || "/simulation",
             });
-
-            // res: { error?: string, ok?: boolean, status?: number, url?: string }
-            if (res?.error) {
-                window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
-                return;
-            }
-
-            // gunakan url dari NextAuth jika ada, fallback ke callbackUrl
-            const target = res?.url || callbackUrl || "/simulation";
-            router.replace(target);
         })();
-    }, [router, token, eventTag, elearnId, elearnType, callbackUrl]);
+    }, [token, eventTag, elearnId, elearnType, callbackUrl]);
 
     return <p>Mengarahkan…</p>;
 }
