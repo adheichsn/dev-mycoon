@@ -42,14 +42,22 @@ export async function POST(req) {
         const rawToken = (process.env.EXTERNAL_API_TOKEN || "").trim();
         const authHeader = rawToken.toLowerCase().startsWith("bearer ") ? rawToken : `Bearer ${rawToken}`;
 
+        const payload = { password: encrypted };
+        if (body?.email) {
+            payload.email = loginId;     // user kirim email
+        } else if (body?.nik) {
+            payload.nik = loginId;       // user kirim NIK
+        } else {
+            payload.username = loginId;  // default: username
+        }
+
         const response = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "Authorization": authHeader,
             },
-            // selalu kirim sebagai { username, password }
-            body: JSON.stringify({ username: loginId, password: encrypted }),
+            body: JSON.stringify(payload),
             cache: "no-store",
         });
 
