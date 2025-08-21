@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
     Container, Stack, Typography, Grid, CircularProgress, Box,
 } from "@mui/material";
@@ -12,9 +12,13 @@ import ParticipantsTable from "./ParticipantsTable";
 
 export default function ParticipantsView({ initialFilters }) {
     const router = useRouter();
-    const searchParams = useSearchParams();
 
-    const [filters, setFilters] = useState(initialFilters || {});
+    // default filter: baseOnly true, agg latest
+    const [filters, setFilters] = useState({
+        baseOnly: true,
+        agg: "latest",
+        ...(initialFilters || {}),
+    });
     const [loading, setLoading] = useState(true);
     const [rows, setRows] = useState([]);
     const [summary, setSummary] = useState({ byRole: [], byType: [], byTag: [] });
@@ -23,16 +27,26 @@ export default function ParticipantsView({ initialFilters }) {
     const qs = useMemo(() => {
         const sp = new URLSearchParams();
         Object.entries(filters).forEach(([k, v]) => {
-            if (v != null && String(v).trim() !== "") sp.set(k, String(v).trim());
+            if (v == null) return;
+            // Checkbox boolean → kirim "1" bila true
+            if (k === "baseOnly") {
+                if (v) sp.set("baseOnly", "1");
+                return;
+            }
+            const str = String(v).trim();
+            if (str !== "") sp.set(k, str);
         });
         return sp.toString();
     }, [filters]);
 
     async function loadAll() {
         setLoading(true);
+        const listUrl = `/api/admin/elearning/participants-by-tag${qs ? `?${qs}` : ""}`;
+        const sumUrl = `/api/admin/elearning/summary`; // summary tidak butuh qs
+
         const [res1, res2] = await Promise.all([
-            fetch(`/api/admin/elearning/participants-by-tag${qs ? `?${qs}` : ""}`, { cache: "no-store" }),
-            fetch(`/api/admin/elearning/summary`, { cache: "no-store" }),
+            fetch(listUrl, { cache: "no-store" }),
+            fetch(sumUrl, { cache: "no-store" }),
         ]);
         const [{ data }, s] = await Promise.all([res1.json(), res2.json()]);
         setRows(data || []);
@@ -40,14 +54,21 @@ export default function ParticipantsView({ initialFilters }) {
         setLoading(false);
     }
 
-    useEffect(() => { loadAll(); }, []);
+    useEffect(() => { loadAll(); }, []);       // initial load
+    // (opsional) auto-reload tiap filters berubah; kalau mau manual saja, hapus effect ini.
+    useEffect(() => { loadAll(); }, [qs]);
 
     // keep URL in sync when filtering
     const applyFilters = (next) => {
         setFilters(next);
         const sp = new URLSearchParams();
         Object.entries(next).forEach(([k, v]) => {
-            if (v) sp.set(k, v);
+            if (v == null) return;
+            if (k === "baseOnly") {
+                if (v) sp.set("baseOnly", "1");
+                return;
+            }
+            if (String(v).trim() !== "") sp.set(k, String(v).trim());
         });
         const url = `/dashboard/participants${sp.toString() ? `?${sp}` : ""}`;
         router.replace(url);

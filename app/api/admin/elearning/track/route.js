@@ -2,17 +2,27 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jwtVerify } from "jose";
 
-const SECRET = new TextEncoder().encode(process.env.JWT_SECRET);
+const SECRET_ELEARN = new TextEncoder().encode(process.env.JWT_SECRET);
+const SECRET_NEXTAUTH = process.env.NEXTAUTH_SECRET
+    ? new TextEncoder().encode(process.env.NEXTAUTH_SECRET)
+    : null;
 const ISSUER = process.env.ELEARNING_TOKEN_ISSUER || "mydigilearn";
 const AUDIENCE = process.env.ELEARNING_TOKEN_AUDIENCE || "smarteye";
 
-async function verifyToken(token) {
-    try {
-        const { payload } = await jwtVerify(token, SECRET, { issuer: ISSUER, audience: AUDIENCE });
-        return payload; // diharapkan ada id/sub/email/role
-    } catch {
-        return null;
+async function verifyWith(secret, token, opts = {}) {
+    try { const { payload } = await jwtVerify(token, secret, opts); return payload; }
+    catch { return null; }
+}
+
+// Coba (1) JWT elearning dgn iss/aud → (2) NEXTAUTH (tanpa iss/aud)
+async function verifyTokenSmart(token) {
+    let p = await verifyWith(SECRET_ELEARN, token, { issuer: ISSUER, audience: AUDIENCE });
+    if (p) return p;
+    if (SECRET_NEXTAUTH) {
+        p = await verifyWith(SECRET_NEXTAUTH, token);
+        if (p) return p;
     }
+    return null;
 }
 
 function parseScore(v) {
@@ -21,10 +31,18 @@ function parseScore(v) {
     return Number.isFinite(n) ? n : null;
 }
 
+function getIncomingToken(req, searchParams, body) {
+    const fromBody = body?.token;
+    const fromQuery = searchParams.get("token");
+    const auth = req.headers.get("authorization");
+    const fromHeader = auth && auth.startsWith("Bearer ") ? auth.slice(7) : null;
+    return fromBody || fromQuery || fromHeader || null;
+}
+
 async function saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole, source = "unity" }) {
     const safeEventTag = String(eventTag).slice(0, 255);
-    const safeElearnId = elearnId != null ? String(elearnId).slice(0, 100) : null;     // ← boleh null
-    const safeElearnType = elearnType ? String(elearnType).slice(0, 100) : null;         // ← boleh null
+    const safeElearnId = elearnId != null ? String(elearnId).slice(0, 100) : null;
+    const safeElearnType = elearnType ? String(elearnType).slice(0, 100) : null;
 
     await db.query(
         `
@@ -37,30 +55,35 @@ async function saveEvent({ userId, eventTag, score, elearnId, elearnType, extern
     );
 }
 
-/** GET: cocok untuk dipanggil dari URL/link/Unity
- *  Query params:
- *    token (JWT), event-tag, elearning-id? (opsional), elearning-type? (opsional), score? (opsional)
- */
+// GET: cocok dari URL/link/Unity
 export async function GET(req) {
+    const t0 = Date.now();
     try {
         const { searchParams } = new URL(req.url);
 
-        const token = searchParams.get("token");
-        const eventTag = searchParams.get("event-tag");
-        const elearnId = searchParams.get("elearning-id");   // opsional
-        const elearnType = searchParams.get("elearning-type"); // opsional
+        let eventTag = searchParams.get("event-tag");
+        const stage = searchParams.get("stage"); // opsional → kalau ada: tag = `${tag}:${stage}`
+        const elearnId = searchParams.get("elearning-id");     // opsional
+        const elearnType = searchParams.get("elearning-type");   // opsional
         const score = parseScore(searchParams.get("score"));
 
-        if (!token || !eventTag) {
-            return NextResponse.json({ error: "Missing params" }, { status: 400 });
+        if (!eventTag || !String(eventTag).trim()) {
+            return NextResponse.json({ error: "Missing event-tag" }, { status: 400 });
+        }
+        if (stage) {
+            eventTag = `${String(eventTag).slice(0, 200)}:${String(stage).slice(0, 50)}`;
         }
 
-        const payload = await verifyToken(token);
+        const token = getIncomingToken(req, searchParams, null);
+        if (!token) {
+            return NextResponse.json({ error: "Missing token" }, { status: 400 });
+        }
+
+        const payload = await verifyTokenSmart(token);
         if (!payload) {
             return NextResponse.json({ error: "Invalid token" }, { status: 401 });
         }
 
-        // identitas user dari token
         let userId = payload.id || payload.sub || null;
         const emailFromToken = payload.email || null;
         const externalRole = payload.role || null;
@@ -74,25 +97,19 @@ export async function GET(req) {
             return NextResponse.json({ error: "Token must contain user id or email" }, { status: 400 });
         }
 
-        await saveEvent({
-            userId,
-            eventTag,
-            score,
-            elearnId,        // boleh null → tetap disimpan & terbaca jika VIEW null-safe
-            elearnType,      // boleh null
-            externalRole,
-        });
+        await saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole });
 
         return NextResponse.json({
             ok: true,
             saved: {
                 user_id: userId,
-                event_tag: String(eventTag).slice(0, 255),
+                event_tag: eventTag,
                 score,
                 elearning_id: elearnId ?? null,
                 elearning_type: elearnType ?? null,
-                external_role: externalRole ?? null
-            }
+                external_role: externalRole ?? null,
+            },
+            ms: Date.now() - t0,
         });
     } catch (e) {
         console.error("track GET error:", e);
@@ -100,24 +117,33 @@ export async function GET(req) {
     }
 }
 
-/** POST: enak buat dipanggil dari FE/engine dengan body JSON
- *  Body JSON:
- *    { token, eventTag, elearningId?, elearningType?, score? }
- */
+// POST: enak dari FE/engine body JSON
 export async function POST(req) {
+    const t0 = Date.now();
     try {
+        const url = new URL(req.url);
+        const { searchParams } = url;
         const body = await req.json().catch(() => ({}));
-        const token = body?.token;
-        const eventTag = body?.eventTag;
-        const elearnId = body?.elearningId;    // opsional
-        const elearnType = body?.elearningType;  // opsional
-        const score = parseScore(body?.score);
 
-        if (!token || !eventTag) {
-            return NextResponse.json({ error: "Missing params" }, { status: 400 });
+        let eventTag = body?.eventTag ?? searchParams.get("event-tag");
+        const stage = body?.stage ?? searchParams.get("stage");
+        const elearnId = body?.elearningId ?? body?.elearnId ?? searchParams.get("elearning-id");
+        const elearnType = body?.elearningType ?? body?.elearnType ?? searchParams.get("elearning-type");
+        const score = parseScore(body?.score ?? searchParams.get("score"));
+
+        if (!eventTag || !String(eventTag).trim()) {
+            return NextResponse.json({ error: "Missing eventTag" }, { status: 400 });
+        }
+        if (stage) {
+            eventTag = `${String(eventTag).slice(0, 200)}:${String(stage).slice(0, 50)}`;
         }
 
-        const payload = await verifyToken(token);
+        const token = getIncomingToken(req, searchParams, body);
+        if (!token) {
+            return NextResponse.json({ error: "Missing token" }, { status: 400 });
+        }
+
+        const payload = await verifyTokenSmart(token);
         if (!payload) {
             return NextResponse.json({ error: "Invalid token" }, { status: 401 });
         }
@@ -135,25 +161,19 @@ export async function POST(req) {
             return NextResponse.json({ error: "Token must contain user id or email" }, { status: 400 });
         }
 
-        await saveEvent({
-            userId,
-            eventTag,
-            score,
-            elearnId,
-            elearnType,
-            externalRole,
-        });
+        await saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole });
 
         return NextResponse.json({
             ok: true,
             saved: {
                 user_id: userId,
-                event_tag: String(eventTag).slice(0, 255),
+                event_tag: eventTag,
                 score,
                 elearning_id: elearnId ?? null,
                 elearning_type: elearnType ?? null,
-                external_role: externalRole ?? null
-            }
+                external_role: externalRole ?? null,
+            },
+            ms: Date.now() - t0,
         });
     } catch (e) {
         console.error("track POST error:", e);

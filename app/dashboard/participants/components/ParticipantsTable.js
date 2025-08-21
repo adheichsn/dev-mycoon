@@ -37,16 +37,14 @@ export default function ParticipantsTable({ rows }) {
                 elearning_id: r.elearning_id,
                 elearning_type: r.elearning_type,
                 last_seen: r.last_seen,
-                // simpan skor per tag
                 tagScores: {},
             });
         }
         const slot = grouped.get(key);
-        // simpan latest per tag (baris dari endpoint sudah latest per tag, jadi set langsung)
         if (r.event_tag) {
-            slot.tagScores[r.event_tag] = { score: r.score, created_at: r.last_seen || r.created_at };
+            const createdAt = r.last_seen || r.created_at || null;
+            slot.tagScores[r.event_tag] = { score: r.score, created_at: createdAt };
         }
-        // track last_seen maksimum
         if (r.last_seen && (!slot.last_seen || new Date(r.last_seen) > new Date(slot.last_seen))) {
             slot.last_seen = r.last_seen;
         }
@@ -84,7 +82,6 @@ export default function ParticipantsTable({ rows }) {
                                 {r.elearning_id && <Chip label={`ID:${r.elearning_id}`} size="small" />}
                             </TableCell>
 
-                            {/* render setiap kolom tag */}
                             {uniqueTags.map(tag => {
                                 const ev = r.tagScores[tag];
                                 return (
