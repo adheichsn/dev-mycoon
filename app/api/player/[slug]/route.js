@@ -1,7 +1,7 @@
 import { db } from '@/lib/db';
 import { NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
-import { writeSimulationScoresToEvents } from '@/utils/syncPlayersToEvents';
+import { writeSimulationScoresToEvents } from '@/app/utils/syncPlayersToEvents';
 
 // Util: ambil userId dari slug (angka langsung atau JWT)
 async function getUserIdFromSlug(slug) {
