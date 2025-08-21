@@ -226,7 +226,8 @@ export async function PUT(req, props) {
             (Number(p.solution_score || 0)) +
             (Number(p.objection_and_closing_score || 0));
 
-        const total = Number.isFinite(Number(p.total_score)) ? Number(p.total_score) : computedTotal;
+        const t = Number(p.total_score);
+        const total = (Number.isFinite(t) && t > 0) ? t : computedTotal;
 
         // ⬇️ Sinkron ke elearning_events (pakai satu tag atau banyak tags)
         try {
