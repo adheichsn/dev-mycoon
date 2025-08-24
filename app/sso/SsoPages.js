@@ -41,6 +41,7 @@ export default function SsoPage() {
                 cache: "no-store",
             });
         } catch {
+            // silent
         }
     }
 
@@ -55,16 +56,23 @@ export default function SsoPage() {
 
             try {
                 localStorage.setItem("token", token);
+
                 if (eventTag) localStorage.setItem("event-tag", eventTag);
                 if (elearnId) localStorage.setItem("elearning-id", elearnId);
                 if (elearnType) localStorage.setItem("elearning-type", elearnType);
+
+                try {
+                    const cleanUrl = window.location.origin + "/sso";
+                    window.history.replaceState({}, "", cleanUrl);
+                } catch { }
             } catch { }
 
+            // next-auth signIn (provider "sso" kamu); event param dikirim hanya kalau ada
             const res = await signIn("sso", {
                 token,
-                eventTag,
-                elearnId,
-                elearnType,
+                eventTag: eventTag || undefined,
+                elearnId: elearnId || undefined,
+                elearnType: elearnType || undefined,
                 redirect: false,
                 callbackUrl,
             });

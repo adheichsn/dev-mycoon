@@ -28,7 +28,7 @@ export async function POST(req) {
         if (!loginId) return Response.json({ message: "\"username\" is required (or send 'email' / 'nik')" }, { status: 400 });
         if (!password) return Response.json({ message: "Password is required" }, { status: 400 });
 
-        // encrypt password
+        // encrypt password (dipertahankan sesuai perilaku sebelumnya)
         const secretKey = process.env.SSO_SECRET_KEY;
         const iv = Buffer.alloc(16, 0);
         const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
@@ -82,49 +82,81 @@ export async function POST(req) {
         const userId = user.id;
         if (!userId) return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
 
-        // 🔐 token untuk next-auth
+        // 🔐 token untuk next-auth (tetap seperti sebelumnya)
         const jwtToken = jwt.sign(
             { id: userId, email: user.email, name: user.name, role: user.role },
             process.env.NEXTAUTH_SECRET,
             { expiresIn: "3d" }
         );
 
-        // ❗ HAPUS insert event tanpa score.
-        // Kalau memang ada score pada saat login (jarang), simpan dengan score
-        try {
-            const externalRole = extUser?.role || null;
-            if (eventTag && score != null) {
-                await db.query(
-                    `INSERT INTO elearning_events
-                        (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'sso', NOW())`,
-                    [userId, String(eventTag).slice(0, 255), score, elearnId ?? null, elearnType ?? null, externalRole ?? null]
-                );
+        const externalRole = extUser?.role || null;
+
+        // === Buat attempt (status=active) bila ada context dari query
+        let attemptId = null;
+        if (eventTag || elearnId || elearnType) {
+            const [attemptRes] = await db.query(
+                `INSERT INTO elearning_attempts (user_id, event_tag, elearning_id, elearning_type, status, created_at)
+         VALUES (?, ?, ?, ?, 'active', NOW())`,
+                [userId, eventTag, elearnId, elearnType]
+            );
+            attemptId = attemptRes.insertId;
+
+            // Jika login sudah membawa "score", simpan sebagai event progress pertama (ledger)
+            if (score != null) {
+                try {
+                    await db.query(
+                        `INSERT INTO elearning_events
+              (attempt_id, user_id, event_tag, elearning_id, elearning_type, score, event_kind, external_role, source, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'progress', ?, 'sso', NOW())`,
+                        [attemptId, userId, eventTag, elearnId, elearnType, score, externalRole ?? null]
+                    );
+                } catch (e) {
+                    console.warn("Failed to insert initial progress event:", e?.message || e);
+                }
             }
-        } catch (e) {
-            console.warn("Failed to insert elearning_events with score:", e?.message || e);
         }
 
-        // redirect ke /sso bawa token + context (callbackUrl tetap dihormati)
+        // === Set cookie httpOnly untuk attempt (jika dibuat)
+        const headers = new Headers({ "Cache-Control": "no-store" });
+        if (attemptId) {
+            const attemptToken = jwt.sign(
+                { aid: attemptId, uid: userId },
+                process.env.NEXTAUTH_SECRET,
+                { expiresIn: '8h', issuer: 'your-app', audience: 'your-web' }
+            );
+            // Note: jika lintas-domain, ubah SameSite=None; Secure
+            headers.append(
+                'Set-Cookie',
+                `attempt=${attemptToken}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${60 * 60 * 8}`
+            );
+        }
+
+        // === Redirect tanpa event params (context sudah di DB + cookie)
         if (wantRedirect || hasCallback) {
             const qp = new URLSearchParams();
             qp.set("token", jwtToken);
-            if (eventTag) qp.set("event-tag", eventTag);
-            if (elearnId) qp.set("elearning-id", elearnId);
-            if (elearnType) qp.set("elearning-type", elearnType);
             if (callbackUrl) qp.set("callbackUrl", callbackUrl);
 
             return new Response(null, {
                 status: 302,
-                headers: { Location: `${origin}/sso?${qp.toString()}`, "Cache-Control": "no-store" },
+                headers: { ...Object.fromEntries(headers), Location: `${origin}/sso?${qp.toString()}` },
             });
         }
 
-        // mode JSON
-        return Response.json({
+        // mode JSON (ikutkan header cookie bila ada)
+        return new Response(JSON.stringify({
             success: true,
-            data: { id: userId, email: user.email, name: user.name, role: user.role, nik: user.nik, gender: user.gender, token: jwtToken },
-        });
+            data: {
+                id: userId,
+                email: user.email,
+                name: user.name,
+                role: user.role,
+                nik: user.nik,
+                gender: user.gender,
+                token: jwtToken
+            },
+        }), { status: 200, headers });
+
     } catch (err) {
         console.error("SSO login error:", err);
         return Response.json({ message: "Internal Server Error during SSO" }, { status: 500 });
