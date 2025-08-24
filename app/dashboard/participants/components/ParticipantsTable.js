@@ -18,12 +18,12 @@ function fmtScore(s) {
 }
 
 export default function ParticipantsTable({ rows }) {
-    // 1) Kumpulkan daftar tag unik (urutkan alfabetis biar stabil)
+    // 1) daftar tag unik
     const uniqueTags = Array.from(
         new Set((rows || []).map(r => r.event_tag).filter(Boolean))
     ).sort((a, b) => a.localeCompare(b));
 
-    // 2) Group per (user_id, elearning_id)
+    // 2) group per (user_id, elearning_id)
     const grouped = new Map();
     for (const r of (rows || [])) {
         const key = `${r.user_id || r.id}-${r.elearning_id || "none"}`;
@@ -41,12 +41,34 @@ export default function ParticipantsTable({ rows }) {
             });
         }
         const slot = grouped.get(key);
-        if (r.event_tag) {
-            const createdAt = r.last_seen || r.created_at || null;
-            slot.tagScores[r.event_tag] = { score: r.score, created_at: createdAt };
-        }
+
+        // pertahankan last_seen terbaru
         if (r.last_seen && (!slot.last_seen || new Date(r.last_seen) > new Date(slot.last_seen))) {
             slot.last_seen = r.last_seen;
+        }
+
+        // pilih entri untuk setiap tag:
+        // - prefer yang punya score != null
+        // - kalau sama2 punya/ga punya score, pilih created_at paling baru
+        if (r.event_tag) {
+            const createdAt = r.last_seen || r.created_at || null;
+            const candidate = { score: r.score, created_at: createdAt };
+            const prev = slot.tagScores[r.event_tag];
+
+            if (!prev) {
+                slot.tagScores[r.event_tag] = candidate;
+            } else {
+                const prevHas = prev.score != null;
+                const candHas = candidate.score != null;
+                if (candHas && !prevHas) {
+                    slot.tagScores[r.event_tag] = candidate;
+                } else if (candHas === prevHas) {
+                    const prevT = prev.created_at ? new Date(prev.created_at).getTime() : 0;
+                    const candT = candidate.created_at ? new Date(candidate.created_at).getTime() : 0;
+                    if (candT > prevT) slot.tagScores[r.event_tag] = candidate;
+                }
+                // kalau prev sudah punya score & candidate tidak, biarkan prev
+            }
         }
     }
 
@@ -75,7 +97,9 @@ export default function ParticipantsTable({ rows }) {
                             <TableCell>{r.name}</TableCell>
                             <TableCell>{r.email}</TableCell>
                             <TableCell>{r.app_role}</TableCell>
-                            <TableCell>{r.external_role ? <Chip label={r.external_role} size="small" /> : "-"}</TableCell>
+                            <TableCell>
+                                {r.external_role ? <Chip label={r.external_role} size="small" /> : "-"}
+                            </TableCell>
 
                             <TableCell>
                                 {r.elearning_type && <Chip label={r.elearning_type} size="small" sx={{ mr: .5 }} />}

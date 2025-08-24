@@ -91,14 +91,25 @@ export async function POST(req) {
         }
 
         // Ledger progress
+        let runningScore =
+            (typeof totalScore === 'number') ? totalScore : (pRows[0]?.total_score ?? null);
+
+        // Kalau barusan kita UPDATE players (ada `sets.length`) & tidak ada totalScore dari body,
+        // refresh total_score dari DB agar nilai paling baru yang tercatat.
+        if (typeof totalScore !== 'number' && sets.length) {
+            const [pNow] = await conn.query(`SELECT total_score FROM players WHERE id=?`, [playerId]);
+            runningScore = (pNow[0]?.total_score ?? runningScore);
+        }
+
+        // Ledger progress — sekarang tidak akan NULL lagi
         await conn.query(
             `INSERT INTO elearning_events
-            (attempt_id, user_id, event_tag, elearning_id, elearning_type, score, event_kind, step, source, created_at)
-            VALUES (?,?, ?, ?, ?, ?, 'progress', ?, 'game', NOW())`,
+                (attempt_id, user_id, event_tag, elearning_id, elearning_type, score, event_kind, step, source, created_at)
+                VALUES (?,?, ?, ?, ?, ?, 'progress', ?, 'game', NOW())`,
             [
                 aid, uid,
                 att.event_tag, att.elearning_id, att.elearning_type,
-                typeof totalScore === 'number' ? totalScore : null,
+                runningScore,
                 step || null
             ]
         );
