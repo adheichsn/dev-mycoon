@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { NextResponse } from "next/server";
 import { jwtVerify } from "jose";
-import { writeSimulationScoresToEvents } from "@/lib/elearn-helpers"; // ⬅️ sesuaikan jika beda path
+import { writeSimulationScoresToEvents } from "@/app/utils/syncPlayersToEvents";
 
 // ====== Token verification (tanpa iss/aud) + fallback NEXTAUTH ======
 const SECRET_ELEARN = process.env.JWT_SECRET
