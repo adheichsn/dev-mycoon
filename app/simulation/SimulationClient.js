@@ -12,18 +12,26 @@ export default function SimulationClient({ accessToken }) {
                 localStorage.setItem("token", accessToken);
                 localStorage.setItem("Authorization", `Bearer ${accessToken}`);
 
-                // cookie token (3 hari) untuk fallback di fetch same-origin
-                const secure = location.protocol === "https:" ? "Secure; " : "";
-                document.cookie = `elearn_token=${encodeURIComponent(accessToken)}; Path=/; Max-Age=259200; ${secure}SameSite=Lax`;
+                // pastikan cookie token + konteks tetap ada saat buka /simulation langsung
+                const secure = window.location.protocol === "https:" ? "Secure; " : "";
+                const opts = `Path=/; Max-Age=259200; ${secure}SameSite=Lax`;
+
+                document.cookie = `elearn_token=${encodeURIComponent(accessToken)}; ${opts}`;
+
+                const tag = localStorage.getItem("event-tag");
+                const id = localStorage.getItem("elearning-id");
+                const type = localStorage.getItem("elearning-type");
+                if (tag) document.cookie = `elearn_tag=${encodeURIComponent(tag)}; ${opts}`;
+                if (id) document.cookie = `elearn_id=${encodeURIComponent(id)}; ${opts}`;
+                if (type) document.cookie = `elearn_type=${encodeURIComponent(type)}; ${opts}`;
             } else {
                 localStorage.removeItem("accessToken");
                 localStorage.removeItem("extToken");
                 localStorage.removeItem("token");
                 localStorage.removeItem("Authorization");
-                document.cookie = `elearn_token=; Path=/; Max-Age=0; SameSite=Lax`;
             }
         } catch (e) {
-            console.error("Failed to write token to storage/cookie:", e);
+            console.error("Failed to write token/context to storage:", e);
         } finally {
             setReady(true);
         }
