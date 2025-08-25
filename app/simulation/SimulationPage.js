@@ -1,39 +1,41 @@
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
-import { redirect } from "next/navigation";
+"use client";
+import { useEffect, useState } from "react";
 
-export default async function SimulationPages({ searchParams }) {
-    const session = await getServerSession(authOptions);
+export default function SimulationClient({ accessToken }) {
+    const [ready, setReady] = useState(false);
 
-    if (session && session.user?.role === "user") {
-        const iframeSrc = encodeURI(
-            "/Game-based Learning Corpu (For-Server-MDL) (08082025 1318)/index.html"
-        );
-        return (
-            <div className="w-screen h-screen overflow-hidden m-0 p-0 relative">
-                <iframe
-                    src={iframeSrc}
-                    className="absolute inset-0 w-full h-full border-0"
-                    allowFullScreen
-                    allow="fullscreen; autoplay; encrypted-media; microphone; camera; clipboard-read; clipboard-write"
-                    referrerPolicy="no-referrer"
-                    title="Unity WebGL Fullscreen"
-                />
-            </div>
-        );
-    }
+    useEffect(() => {
+        try {
+            if (accessToken) {
+                // tulis beberapa key supaya game gampang nyarinya
+                localStorage.setItem("accessToken", accessToken);
+                localStorage.setItem("extToken", accessToken);
+                localStorage.setItem("token", accessToken);
+                // kalau game butuh header gaya "Authorization"
+                localStorage.setItem("Authorization", `Bearer ${accessToken}`);
+            } else {
+                localStorage.removeItem("accessToken");
+                localStorage.removeItem("extToken");
+                localStorage.removeItem("token");
+                localStorage.removeItem("Authorization");
+            }
+        } catch (e) {
+            console.error("Failed to write token to localStorage:", e);
+        } finally {
+            setReady(true);
+        }
+    }, [accessToken]);
 
-    const token = searchParams?.token;
-    if (token) {
-        const forward = new URLSearchParams();
-        ["token", "event-tag", "elearning-id", "elearning-type"].forEach((k) => {
-            const v = searchParams?.[k];
-            if (v) forward.set(k, v);
-        });
-        forward.set("callbackUrl", "/simulation");
+    if (!ready) return <p>Loading…</p>;
 
-        redirect(`/sso?${forward.toString()}`);
-    }
-
-    redirect("/pages/login");
+    return (
+        <div className="w-screen h-screen overflow-hidden">
+            <iframe
+                src="/Game-based Learning Corpu (For-Server-MDL) (08082025 1318)/index.html"
+                className="w-full h-full border-0"
+                allow="fullscreen"
+                title="Unity WebGL Fullscreen"
+            />
+        </div>
+    );
 }

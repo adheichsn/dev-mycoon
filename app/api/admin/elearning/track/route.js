@@ -2,21 +2,26 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { jwtVerify } from "jose";
 
+// Pakai JWT_SECRET untuk token elearning
 const SECRET_ELEARN = new TextEncoder().encode(process.env.JWT_SECRET);
+
+// Fallback: jika token ternyata token session NextAuth
 const SECRET_NEXTAUTH = process.env.NEXTAUTH_SECRET
     ? new TextEncoder().encode(process.env.NEXTAUTH_SECRET)
     : null;
-const ISSUER = process.env.ELEARNING_TOKEN_ISSUER || "mydigilearn";
-const AUDIENCE = process.env.ELEARNING_TOKEN_AUDIENCE || "smarteye";
 
 async function verifyWith(secret, token, opts = {}) {
-    try { const { payload } = await jwtVerify(token, secret, opts); return payload; }
-    catch { return null; }
+    try {
+        const { payload } = await jwtVerify(token, secret, opts);
+        return payload;
+    } catch {
+        return null;
+    }
 }
 
-// Coba (1) JWT elearning dgn iss/aud → (2) NEXTAUTH (tanpa iss/aud)
+// Token kamu polos (tanpa iss/aud) → cukup cek signature saja
 async function verifyTokenSmart(token) {
-    let p = await verifyWith(SECRET_ELEARN, token, { issuer: ISSUER, audience: AUDIENCE });
+    let p = await verifyWith(SECRET_ELEARN, token);
     if (p) return p;
     if (SECRET_NEXTAUTH) {
         p = await verifyWith(SECRET_NEXTAUTH, token);
@@ -39,20 +44,68 @@ function getIncomingToken(req, searchParams, body) {
     return fromBody || fromQuery || fromHeader || null;
 }
 
+// helper: konversi ke integer kalau valid
+function toIntOrNull(v) {
+    if (v == null) return null;
+    if (typeof v === "number" && Number.isInteger(v)) return v;
+    if (typeof v === "string" && /^\d+$/.test(v)) return parseInt(v, 10);
+    return null;
+}
+
+// Resolve userId: paksa integer, kalau tidak → cari berdasarkan email
+async function resolveUserIdFromPayload(payload) {
+    const raw = payload?.id ?? payload?.sub ?? null;
+    const emailClaim = payload?.email ?? null;
+
+    // 1) kalau id/sub numerik → pakai langsung
+    let userId = toIntOrNull(raw);
+    if (userId) return userId;
+
+    // 2) kalau sub berupa email → gunakan; kalau tidak ada, pakai email claim
+    let email = null;
+    if (typeof raw === "string" && raw.includes("@")) {
+        email = raw;
+    } else if (emailClaim) {
+        email = emailClaim;
+    }
+
+    if (email) {
+        const [u] = await db.query("SELECT id FROM users WHERE email = ?", [email]);
+        if (u?.length) return u[0].id;
+        return null; // user tidak ditemukan
+    }
+
+    return null;
+}
+
 async function saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole, source = "unity" }) {
     const safeEventTag = String(eventTag).slice(0, 255);
     const safeElearnId = elearnId != null ? String(elearnId).slice(0, 100) : null;
     const safeElearnType = elearnType ? String(elearnType).slice(0, 100) : null;
 
-    await db.query(
-        `
-      INSERT INTO elearning_events
-        (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
-      VALUES
-        (?, ?, ?, ?, ?, ?, ?, NOW())
-    `,
-        [userId, safeEventTag, score, safeElearnId, safeElearnType, externalRole || null, source]
-    );
+    try {
+        await db.query(
+            `
+        INSERT INTO elearning_events
+          (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
+        VALUES
+          (?, ?, ?, ?, ?, ?, ?, NOW())
+      `,
+            [userId, safeEventTag, score, safeElearnId, safeElearnType, externalRole || null, source]
+        );
+    } catch (e) {
+        console.error("❌ saveEvent failed", {
+            userId,
+            eventTag: safeEventTag,
+            score,
+            elearnId: safeElearnId,
+            elearnType: safeElearnType,
+            externalRole,
+            source,
+            err: e?.message,
+        });
+        throw e;
+    }
 }
 
 // GET: cocok dari URL/link/Unity
@@ -63,8 +116,8 @@ export async function GET(req) {
 
         let eventTag = searchParams.get("event-tag");
         const stage = searchParams.get("stage"); // opsional → kalau ada: tag = `${tag}:${stage}`
-        const elearnId = searchParams.get("elearning-id");     // opsional
-        const elearnType = searchParams.get("elearning-type");   // opsional
+        const elearnId = searchParams.get("elearning-id"); // opsional
+        const elearnType = searchParams.get("elearning-type"); // opsional
         const score = parseScore(searchParams.get("score"));
 
         if (!eventTag || !String(eventTag).trim()) {
@@ -84,17 +137,14 @@ export async function GET(req) {
             return NextResponse.json({ error: "Invalid token" }, { status: 401 });
         }
 
-        let userId = payload.id || payload.sub || null;
-        const emailFromToken = payload.email || null;
-        const externalRole = payload.role || null;
+        const externalRole = payload?.role || null;
+        const userId = await resolveUserIdFromPayload(payload);
 
-        if (!userId && emailFromToken) {
-            const [u] = await db.query("SELECT id FROM users WHERE email = ?", [emailFromToken]);
-            if (!u?.length) return NextResponse.json({ error: "User not found" }, { status: 404 });
-            userId = u[0].id;
-        }
         if (!userId) {
-            return NextResponse.json({ error: "Token must contain user id or email" }, { status: 400 });
+            return NextResponse.json(
+                { error: "Token must contain numeric user id or a resolvable email in sub/email" },
+                { status: 400 }
+            );
         }
 
         await saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole });
@@ -148,17 +198,14 @@ export async function POST(req) {
             return NextResponse.json({ error: "Invalid token" }, { status: 401 });
         }
 
-        let userId = payload.id || payload.sub || null;
-        const emailFromToken = payload.email || null;
-        const externalRole = payload.role || null;
+        const externalRole = payload?.role || null;
+        const userId = await resolveUserIdFromPayload(payload);
 
-        if (!userId && emailFromToken) {
-            const [u] = await db.query("SELECT id FROM users WHERE email = ?", [emailFromToken]);
-            if (!u?.length) return NextResponse.json({ error: "User not found" }, { status: 404 });
-            userId = u[0].id;
-        }
         if (!userId) {
-            return NextResponse.json({ error: "Token must contain user id or email" }, { status: 400 });
+            return NextResponse.json(
+                { error: "Token must contain numeric user id or a resolvable email in sub/email" },
+                { status: 400 }
+            );
         }
 
         await saveEvent({ userId, eventTag, score, elearnId, elearnType, externalRole });

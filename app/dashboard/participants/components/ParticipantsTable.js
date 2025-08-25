@@ -12,8 +12,9 @@ function fmtDate(d) {
     }).format(new Date(d));
 }
 function fmtScore(s) {
-    if (s == null) return "-";
+    if (s == null || s === "") return "-";
     const n = Number(s);
+    if (!Number.isFinite(n)) return "-";
     return Number.isInteger(n) ? n.toString() : n.toFixed(2);
 }
 
@@ -67,7 +68,6 @@ export default function ParticipantsTable({ rows }) {
                     const candT = candidate.created_at ? new Date(candidate.created_at).getTime() : 0;
                     if (candT > prevT) slot.tagScores[r.event_tag] = candidate;
                 }
-                // kalau prev sudah punya score & candidate tidak, biarkan prev
             }
         }
     }

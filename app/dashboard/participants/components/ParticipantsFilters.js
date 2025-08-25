@@ -2,19 +2,11 @@
 
 import { useState, useEffect } from "react";
 import {
-    TextField,
-    Button,
-    Stack,
-    FormControlLabel,
-    Checkbox,
-    FormControl,
-    InputLabel,
-    Select,
-    MenuItem,
+    TextField, Button, Stack, FormControlLabel, Checkbox, FormControl, InputLabel, Select, MenuItem,
 } from "@mui/material";
 
 export default function ParticipantsFilters({ value, onChange, onSubmit }) {
-    // default: baseOnly = true biar kolom tidak "meledak" karena subtag
+    // default: baseOnly = true
     const [local, setLocal] = useState({
         externalRole: "",
         elearnType: "",
@@ -26,7 +18,6 @@ export default function ParticipantsFilters({ value, onChange, onSubmit }) {
         ...(value || {}),
     });
 
-    // keep local in sync when initial value changes
     useEffect(() => {
         setLocal((s) => ({ ...s, ...(value || {}) }));
     }, [value]);
@@ -88,12 +79,7 @@ export default function ParticipantsFilters({ value, onChange, onSubmit }) {
                 </FormControl>
 
                 <FormControlLabel
-                    control={
-                        <Checkbox
-                            checked={!!local.baseOnly}
-                            onChange={updateBool("baseOnly")}
-                        />
-                    }
+                    control={<Checkbox checked={!!local.baseOnly} onChange={updateBool("baseOnly")} />}
                     label="Hide subtags (baseOnly)"
                 />
 
