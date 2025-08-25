@@ -7,22 +7,24 @@ export default function SimulationClient({ accessToken }) {
     useEffect(() => {
         try {
             if (accessToken) {
-                // tulis beberapa key supaya game gampang nyarinya
                 localStorage.setItem("accessToken", accessToken);
                 localStorage.setItem("extToken", accessToken);
                 localStorage.setItem("token", accessToken);
-                // kalau game butuh header gaya "Authorization"
                 localStorage.setItem("Authorization", `Bearer ${accessToken}`);
+
+                // cookie token (3 hari) untuk fallback di fetch same-origin
+                const secure = location.protocol === "https:" ? "Secure; " : "";
+                document.cookie = `elearn_token=${encodeURIComponent(accessToken)}; Path=/; Max-Age=259200; ${secure}SameSite=Lax`;
             } else {
                 localStorage.removeItem("accessToken");
                 localStorage.removeItem("extToken");
                 localStorage.removeItem("token");
                 localStorage.removeItem("Authorization");
+                document.cookie = `elearn_token=; Path=/; Max-Age=0; SameSite=Lax`;
             }
         } catch (e) {
-            console.error("Failed to write token to localStorage:", e);
+            console.error("Failed to write token to storage/cookie:", e);
         } finally {
-            // pastikan token sudah ada sebelum iframe dimuat
             setReady(true);
         }
     }, [accessToken]);

@@ -9,16 +9,15 @@ export default async function ParticipantsPage({ searchParams = {} }) {
     }
 
     const sp = searchParams || {};
-
     const initial = {
         externalRole: sp.externalRole || "",
         elearnType: sp.elearnType || "",
         eventTag: sp.eventTag || "",
         elearnId: sp.elearnId || "",
         q: sp.q || "",
-        hasStage: sp.hasStage || "", // kalau endpoint lama masih pakai
+        hasStage: sp.hasStage || "",
         agg: (sp.agg === "best" || sp.agg === "latest") ? sp.agg : "latest",
-        baseOnly: sp.baseOnly === "1" ? true : (sp.baseOnly === "0" ? false : true), // default true
+        baseOnly: sp.baseOnly === "1" ? true : (sp.baseOnly === "0" ? false : true),
     };
 
     return <ParticipantsView initialFilters={initial} />;
