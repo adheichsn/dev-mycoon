@@ -29,7 +29,7 @@ export default function SsoPage() {
     useEffect(() => {
         (async () => {
             if (!token) {
-                window.location.replace("/pages/login?error=missing_token");
+                window.location.replace("/login?error=missing_token");
                 return;
             }
             if (called.current) return;
@@ -61,7 +61,7 @@ export default function SsoPage() {
             });
 
             if (res?.error) {
-                window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
+                window.location.replace("/login?error=" + encodeURIComponent(res.error));
                 return;
             }
 
