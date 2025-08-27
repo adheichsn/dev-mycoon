@@ -44,7 +44,7 @@ async function upsertUserFromSso({ email, name, externalRole, gender, nik }) {
 
     await db.query(
         `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [name || email, email, "", role, 1, g, nik || null]
     );
     const [newRows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
@@ -77,10 +77,10 @@ export const authOptions = {
             async authorize(credentials) {
                 const [rows] = await db.query(
                     `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
-                        FROM users
-                        LEFT JOIN divisions ON users.division_id = divisions.id
-                        LEFT JOIN witels ON users.witel_id = witels.id
-                        WHERE users.email = ? LIMIT 1`,
+                    FROM users
+                    LEFT JOIN divisions ON users.division_id = divisions.id
+                    LEFT JOIN witels ON users.witel_id = witels.id
+                    WHERE users.email = ? LIMIT 1`,
                     [credentials.email]
                 );
 
@@ -207,6 +207,7 @@ export const authOptions = {
             session.user.token = token.appToken || null;
             session.user.extToken = token.accessToken || null;
             session.user.accessToken = token.accessToken || null;
+
             // expose elearning
             session.user.elearningId = token.elearningId || null;
             session.user.elearningType = token.elearningType || null;
@@ -219,6 +220,34 @@ export const authOptions = {
     pages: {
         signIn: "/pages/login",
         error: "/error",
+    },
+
+    // agar cookie bisa bekerja di iframe (third-party context)
+    useSecureCookies: true,
+    cookies: {
+        sessionToken: {
+            name: process.env.NODE_ENV === "production"
+                ? "__Secure-next-auth.session-token"
+                : "next-auth.session-token",
+            options: {
+                httpOnly: true,
+                sameSite: "none",
+                secure: true,
+                path: "/",
+            },
+        },
+        csrfToken: {
+            name: "next-auth.csrf-token",
+            options: { sameSite: "none", secure: true, path: "/" },
+        },
+        callbackUrl: {
+            name: "next-auth.callback-url",
+            options: { sameSite: "none", secure: true, path: "/" },
+        },
+        state: {
+            name: "next-auth.state",
+            options: { sameSite: "none", secure: true, path: "/" },
+        },
     },
 };
 

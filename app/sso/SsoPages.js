@@ -42,13 +42,24 @@ export default function SsoPage() {
                 if (elearnId) localStorage.setItem("elearning-id", elearnId);
                 if (elearnType) localStorage.setItem("elearning-type", elearnType);
 
-                const secure = window.location.protocol === "https:" ? "Secure; " : "";
-                const opts = `Path=/; Max-Age=259200; ${secure}SameSite=Lax`; // 3 hari
-                document.cookie = `elearn_token=${encodeURIComponent(token)}; ${opts}`;
-                if (eventTag) document.cookie = `elearn_tag=${encodeURIComponent(eventTag)}; ${opts}`;
-                if (elearnId) document.cookie = `elearn_id=${encodeURIComponent(elearnId)}; ${opts}`;
-                if (elearnType) document.cookie = `elearn_type=${encodeURIComponent(elearnType)}; ${opts}`;
-            } catch { }
+                // versi existing (tetap dipertahankan)
+                const secureLax = window.location.protocol === "https:" ? "Secure; " : "";
+                const optsLax = `Path=/; Max-Age=259200; ${secureLax}SameSite=Lax`; // 3 hari
+                document.cookie = `elearn_token=${encodeURIComponent(token)}; ${optsLax}`;
+                if (eventTag) document.cookie = `elearn_tag=${encodeURIComponent(eventTag)}; ${optsLax}`;
+                if (elearnId) document.cookie = `elearn_id=${encodeURIComponent(elearnId)}; ${optsLax}`;
+                if (elearnType) document.cookie = `elearn_type=${encodeURIComponent(elearnType)}; ${optsLax}`;
+
+                // 🔧 TAMBAHAN: kalau sedang di iframe + HTTPS, set ulang cookie dengan SameSite=None
+                const inIframe = window.self !== window.top;
+                if (inIframe && window.location.protocol === "https:") {
+                    const optsNone = `Path=/; Max-Age=259200; Secure; SameSite=None`;
+                    document.cookie = `elearn_token=${encodeURIComponent(token)}; ${optsNone}`;
+                    if (eventTag) document.cookie = `elearn_tag=${encodeURIComponent(eventTag)}; ${optsNone}`;
+                    if (elearnId) document.cookie = `elearn_id=${encodeURIComponent(elearnId)}; ${optsNone}`;
+                    if (elearnType) document.cookie = `elearn_type=${encodeURIComponent(elearnType)}; ${optsNone}`;
+                }
+            } catch { /* ignore */ }
 
             // sign-in via next-auth provider "sso"
             const res = await signIn("sso", {
@@ -59,6 +70,8 @@ export default function SsoPage() {
                 redirect: false,
                 callbackUrl,
             });
+
+            // console.log("SSO signIn result:", res);
 
             if (res?.error) {
                 window.location.replace("/login?error=" + encodeURIComponent(res.error));
