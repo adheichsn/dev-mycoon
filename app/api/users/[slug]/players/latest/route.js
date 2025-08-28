@@ -35,10 +35,10 @@ export async function GET(req, props) {
     const userId = await resolveUserId(params.slug);
     if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-    // query options
+    // Query options
     const { searchParams } = new URL(req.url);
-    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "1", 10))); // default: 1 (terbaru)
-    const finalOnly = searchParams.get("finalOnly") === "1"; // hanya event yg final/ada score
+    const safeLimit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "1", 10))); // default 1 (terbaru saja)
+    const finalOnly = searchParams.get("finalOnly") === "1"; // hanya event yang final/ada skor
 
     try {
         const [latestPlayer] = await db.execute(
@@ -62,7 +62,7 @@ export async function GET(req, props) {
             );
             const user = userRow[0];
 
-            // 1) coba ambil via VIEW latest per (user, elearn, tag)
+            // 1) via VIEW (latest per user+elearn+tag)
             const whereFinal = finalOnly ? "AND (e.event_kind = 'final' OR e.score IS NOT NULL)" : "";
             const [ctxRows] = await db.execute(
                 `SELECT 
@@ -88,12 +88,12 @@ export async function GET(req, props) {
          WHERE e.user_id = ?
            ${whereFinal}
          ORDER BY e.id DESC
-         LIMIT ?`,
-                [userId, limit]
+         LIMIT ${safeLimit}`,
+                [userId]
             );
 
-            let latestContexts = [];
             let elearningLatestTotalScore = 0;
+            let latestContexts = [];
 
             if (ctxRows.length) {
                 latestContexts = ctxRows.map((r) => {
@@ -133,7 +133,7 @@ export async function GET(req, props) {
                 });
             }
 
-            // 2) fallback langsung dari elearning_events (kalau VIEW tidak ada / kosong)
+            // 2) Fallback: langsung dari elearning_events
             if (latestContexts.length === 0) {
                 const whereFinal2 = finalOnly ? "AND (e.event_kind = 'final' OR e.score IS NOT NULL)" : "";
                 const [rawEv] = await db.execute(
@@ -148,9 +148,10 @@ export async function GET(req, props) {
            WHERE e.user_id = ?
              ${whereFinal2}
            ORDER BY e.id DESC
-           LIMIT ?`,
-                    [userId, limit]
+           LIMIT ${safeLimit}`,
+                    [userId]
                 );
+
                 latestContexts = rawEv.map((r) => {
                     if (r.score != null && !isNaN(Number(r.score))) elearningLatestTotalScore += Number(r.score);
                     let progress = null;
@@ -215,7 +216,7 @@ export async function GET(req, props) {
                     },
                 },
                 elearningLatestContexts: latestContexts,
-                elearningLatestTotalScore, // sum skor dari contexts terpilih (respect limit/finalOnly)
+                elearningLatestTotalScore, // sum skor (respect limit/finalOnly)
             });
         }
 
@@ -366,8 +367,8 @@ export async function GET(req, props) {
          WHERE e.user_id = ? AND e.attempt_id IS NULL
            ${whereFinal3}
          ORDER BY e.id DESC
-         LIMIT ?`,
-                [userId, limit]
+         LIMIT ${safeLimit}`,
+                [userId]
             );
             elearning.events = evRows;
             elearning.totalScore = evRows.reduce((a, e) => a + (Number(e.score) || 0), 0);
