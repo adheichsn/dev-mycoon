@@ -1,54 +1,70 @@
 import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
+import { jwtVerify } from "jose";
 
-const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
+const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET;
+
+async function verifyJwt(token) {
+    if (!token || !NEXTAUTH_SECRET) return null;
+    try {
+        const { payload } = await jwtVerify(
+            token,
+            new TextEncoder().encode(NEXTAUTH_SECRET)
+        );
+        return payload;
+    } catch {
+        return null;
+    }
+}
 
 export async function middleware(req) {
     const { pathname } = req.nextUrl;
 
-    // 1) Cek token dari NextAuth session (cookies)
-    let token = await getToken({ req, secret });
+    // 1) Ambil token NextAuth (cookie) – ini cara utama
+    let token = await getToken({ req, secret: NEXTAUTH_SECRET });
 
-    // 2) Kalau belum ada, cek dari Authorization header (Bearer)
+    // 2) Fallback: Authorization: Bearer <jwt> (mis. dari fetch client)
     if (!token) {
-        const authHeader = req.headers.get("authorization");
-        if (authHeader && authHeader.startsWith("Bearer ")) {
-            const jwtToken = authHeader.split(" ")[1];
-            try {
-                token = jwt.verify(jwtToken, secret);
-            } catch (err) {
-                // ignore
-            }
+        const authHeader = req.headers.get("authorization") || "";
+        if (authHeader.startsWith("Bearer ")) {
+            const raw = authHeader.slice(7).trim();
+            token = await verifyJwt(raw);
         }
     }
 
-    // 3) Tambahan: coba cookie "app-token" (diset oleh /api/auth/login)
+    // 3) Fallback: cookie "app-token" (kalau kamu set manual)
     if (!token) {
         const cookieToken = req.cookies.get("app-token")?.value;
-        if (cookieToken) {
-            try {
-                token = jwt.verify(cookieToken, process.env.JWT_SECRET);
-            } catch (err) {
-                // ignore
-            }
-        }
+        if (cookieToken) token = await verifyJwt(cookieToken);
     }
 
-    // --- Proteksi route
-    if (!token && (pathname.startsWith("/dashboard") || pathname.startsWith("/simulation"))) {
+    // === Proteksi route ===
+    const isProtected = pathname.startsWith("/dashboard") || pathname.startsWith("/simulation");
+
+    if (!token && isProtected) {
+        // belum login → ke halaman login
         return NextResponse.redirect(new URL("/pages/login", req.url));
     }
 
+    // butuh admin untuk /dashboard
     if (pathname.startsWith("/dashboard") && token?.role !== "admin") {
         return NextResponse.redirect(new URL("/simulation", req.url));
     }
 
-    // Lolos
+    if (pathname.startsWith("/pages/login") && token) {
+        return NextResponse.redirect(new URL("/simulation", req.url));
+    }
+
     return NextResponse.next();
 }
 
+// Atur hanya path yang perlu aja, supaya /api, /webhooks, /gbl, assets, dll nggak kena
 export const config = {
-    // cover exact path & subpath
-    matcher: ["/dashboard", "/dashboard/:path*", "/simulation", "/simulation/:path*"],
+    matcher: [
+        "/dashboard",
+        "/dashboard/:path*",
+        "/simulation",
+        "/simulation/:path*",
+        "/pages/login",
+    ],
 };

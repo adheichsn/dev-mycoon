@@ -1,6 +1,8 @@
+// app/api/auth/sso-login/route.js
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db } from "@/lib/db";
+import { ensureGBLUser } from "@/lib/gblClient";
 
 function parseScore(v) {
     if (v == null) return null;
@@ -28,7 +30,7 @@ export async function POST(req) {
         if (!loginId) return Response.json({ message: "\"username\" is required (or send 'email' / 'nik')" }, { status: 400 });
         if (!password) return Response.json({ message: "Password is required" }, { status: 400 });
 
-        // encrypt password
+        // encrypt password ❗(JANGAN DIUBAH — harus sama dengan MDL)
         const secretKey = process.env.SSO_SECRET_KEY;
         const iv = Buffer.alloc(16, 0);
         const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
@@ -54,7 +56,7 @@ export async function POST(req) {
             return Response.json({ message: (data && (data.message || data.error)) || rawText || "SSO Login failed" }, { status: response.status });
         }
 
-        // mapping & sinkron user
+        // mapping & sinkron user lokal
         const extUser = (data && data.data) || {};
         const email = extUser.email;
         const name = extUser.name;
@@ -82,22 +84,38 @@ export async function POST(req) {
         const userId = user.id;
         if (!userId) return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
 
-        // 🔐 token untuk next-auth
+        // ✅ JIT provisioning ke GBL (fallback)
+        try {
+            await ensureGBLUser({
+                email: user.email,
+                name: user.name,
+                role: user.role || "user",
+                gender: user.gender || "none",
+                nik: user.nik || null,
+                meta: { origin: "JIT_SSO" }
+            });
+        } catch (e) {
+            console.warn("JIT ensureGBLUser failed:", e?.message || e);
+        }
+
+        // 🔐 token untuk next-auth (sertakan iss/aud & algorithm agar lolos verifySsoToken)
+        const alg = process.env.SSO_JWT_ALG || "HS256";
+        const iss = process.env.SSO_EXPECT_ISS || undefined;
+        const aud = process.env.SSO_EXPECT_AUD || undefined;
         const jwtToken = jwt.sign(
-            { id: userId, email: user.email, name: user.name, role: user.role },
+            { id: userId, email: user.email, name: user.name, role: user.role, iss, aud },
             process.env.NEXTAUTH_SECRET,
-            { expiresIn: "3d" }
+            { expiresIn: "3d", algorithm: alg }
         );
 
-        // ❗ HAPUS insert event tanpa score.
-        // Kalau memang ada score pada saat login (jarang), simpan dengan score
+        // simpan event score kalau ada
         try {
             const externalRole = extUser?.role || null;
             if (eventTag && score != null) {
                 await db.query(
                     `INSERT INTO elearning_events
-                        (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'sso', NOW())`,
+              (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, 'sso', NOW())`,
                     [userId, String(eventTag).slice(0, 255), score, elearnId ?? null, elearnType ?? null, externalRole ?? null]
                 );
             }

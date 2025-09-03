@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { signIn } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
 
 function sanitizeCallbackUrl(raw, fallback = "/simulation") {
     try {
@@ -15,34 +15,42 @@ function sanitizeCallbackUrl(raw, fallback = "/simulation") {
     }
 }
 
-export default function SsoPage() {
+export default function SsoClient() {
     const sp = useSearchParams();
-
-    const token = sp.get("token");
-    const eventTag = sp.get("event-tag");
-    const elearnId = sp.get("elearning-id");
-    const elearnType = sp.get("elearning-type");
-    const callbackUrl = sanitizeCallbackUrl(sp.get("callbackUrl"));
-
+    const { status } = useSession();
     const called = useRef(false);
 
+    const token = sp.get("token");
+    const eventTag = sp.get("event-tag") || null;
+    const elearnId = sp.get("elearning-id") || null;
+    const elearnType = sp.get("elearning-type") || null;
+    const callbackUrl = sanitizeCallbackUrl(sp.get("callbackUrl"), "/simulation");
+
     useEffect(() => {
+        // Kalau sudah authenticated (mis. user reload di /sso), arahkan ke /simulation
+        if (status === "authenticated") {
+            window.location.replace("/simulation");
+            return;
+        }
+        if (status === "loading") return;
+
         (async () => {
             if (!token) {
-                window.location.replace("/login?error=missing_token");
+                // sesuaikan dengan NextAuth pages.signIn kamu
+                window.location.replace("/pages/login?error=missing_token");
                 return;
             }
             if (called.current) return;
             called.current = true;
 
-            // simpan ke localStorage + cookie (dibaca backend)
+            // simpan context (kalau dipakai di area lain)
             try {
                 localStorage.setItem("token", token);
                 if (eventTag) localStorage.setItem("event-tag", eventTag);
                 if (elearnId) localStorage.setItem("elearning-id", elearnId);
                 if (elearnType) localStorage.setItem("elearning-type", elearnType);
 
-                // versi existing (tetap dipertahankan)
+                // cookie Lax
                 const secureLax = window.location.protocol === "https:" ? "Secure; " : "";
                 const optsLax = `Path=/; Max-Age=259200; ${secureLax}SameSite=Lax`; // 3 hari
                 document.cookie = `elearn_token=${encodeURIComponent(token)}; ${optsLax}`;
@@ -50,7 +58,7 @@ export default function SsoPage() {
                 if (elearnId) document.cookie = `elearn_id=${encodeURIComponent(elearnId)}; ${optsLax}`;
                 if (elearnType) document.cookie = `elearn_type=${encodeURIComponent(elearnType)}; ${optsLax}`;
 
-                // 🔧 TAMBAHAN: kalau sedang di iframe + HTTPS, set ulang cookie dengan SameSite=None
+                // kalau running di iframe + HTTPS, set ulang SameSite=None
                 const inIframe = window.self !== window.top;
                 if (inIframe && window.location.protocol === "https:") {
                     const optsNone = `Path=/; Max-Age=259200; Secure; SameSite=None`;
@@ -61,27 +69,25 @@ export default function SsoPage() {
                 }
             } catch { /* ignore */ }
 
-            // sign-in via next-auth provider "sso"
+            // Sign-in via provider "sso" (NextAuth)
             const res = await signIn("sso", {
                 token,
                 eventTag,
                 elearnId,
                 elearnType,
-                redirect: false,
-                callbackUrl,
+                redirect: false,     // biar kita kontrol redirect manual
+                callbackUrl,         // default '/simulation'
             });
 
-            // console.log("SSO signIn result:", res);
-
             if (res?.error) {
-                window.location.replace("/login?error=" + encodeURIComponent(res.error));
+                window.location.replace("/pages/login?error=" + encodeURIComponent(res.error));
                 return;
             }
 
             const target = res?.url || callbackUrl || "/simulation";
             window.location.replace(target);
         })();
-    }, [token, eventTag, elearnId, elearnType, callbackUrl]);
+    }, [status, token, eventTag, elearnId, elearnType, callbackUrl]);
 
     return <p>Mengarahkan…</p>;
 }

@@ -1,8 +1,10 @@
+// app/api/auth/[...nextauth]/route.js
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import { ensureGBLUser } from "@/lib/gblClient";
 
 /** ============================
  * Helpers
@@ -55,7 +57,11 @@ function verifySsoToken(token) {
     const secret = process.env.NEXTAUTH_SECRET;
     if (!secret) throw new Error("Missing NEXTAUTH_SECRET");
     try {
-        return jwt.verify(token, secret, { algorithms: ["HS256"] });
+        return jwt.verify(token, secret, {
+            algorithms: [process.env.SSO_JWT_ALG || "HS256"],
+            issuer: process.env.SSO_EXPECT_ISS || undefined,
+            audience: process.env.SSO_EXPECT_AUD || undefined,
+        });
     } catch (err) {
         throw new Error("Invalid SSO JWT token: " + err.message);
     }
@@ -77,10 +83,10 @@ export const authOptions = {
             async authorize(credentials) {
                 const [rows] = await db.query(
                     `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
-                    FROM users
-                    LEFT JOIN divisions ON users.division_id = divisions.id
-                    LEFT JOIN witels ON users.witel_id = witels.id
-                    WHERE users.email = ? LIMIT 1`,
+           FROM users
+           LEFT JOIN divisions ON users.division_id = divisions.id
+           LEFT JOIN witels ON users.witel_id = witels.id
+           WHERE users.email = ? LIMIT 1`,
                     [credentials.email]
                 );
 
@@ -121,7 +127,7 @@ export const authOptions = {
                 const token = credentials?.token;
                 if (!token) throw new Error("Missing SSO token");
 
-                // 1) Verifikasi token dengan NEXTAUTH_SECRET
+                // 1) Verifikasi token
                 const decoded = verifySsoToken(token);
 
                 const email = decoded.email || decoded.sub;
@@ -132,7 +138,7 @@ export const authOptions = {
                 const role = decoded.role || "user";
                 const gender = decoded.gender || null;
 
-                // 2) Ambil elearning params
+                // 2) Elearning params
                 let eventTag = credentials?.eventTag ?? null;
                 let elearningId = credentials?.elearnId ?? null;
                 let elearningType = credentials?.elearnType ?? null;
@@ -146,6 +152,20 @@ export const authOptions = {
 
                 // 3) Upsert user lokal
                 const user = await upsertUserFromSso({ email, name, externalRole: role, gender, nik });
+
+                // 3b) JIT ke GBL (fallback)
+                try {
+                    await ensureGBLUser({
+                        email,
+                        name,
+                        role: mapExternalRole(role),
+                        gender,
+                        nik,
+                        meta: { origin: "JIT_SSO" }
+                    });
+                } catch (e) {
+                    console.warn("JIT ensureGBLUser failed:", e?.message || e);
+                }
 
                 // 4) Return ke NextAuth
                 return {
@@ -251,6 +271,5 @@ export const authOptions = {
     },
 };
 
-// Export handler (App Router)
 const handler = NextAuth(authOptions);
 export { handler as GET, handler as POST };
