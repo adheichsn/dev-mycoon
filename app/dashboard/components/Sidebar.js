@@ -9,6 +9,7 @@ import {
     ListItemButton,
     ListItemIcon,
     ListItemText,
+    Toolbar,
     Divider,
     Box,
     Typography,
@@ -19,7 +20,6 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import GroupIcon from "@mui/icons-material/Group";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import FeedbackIcon from "@mui/icons-material/Feedback";
-import LeaderboardIcon from "@mui/icons-material/Leaderboard";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import LogoutIcon from "@mui/icons-material/Logout";
 import { signOut } from "next-auth/react";
@@ -31,8 +31,6 @@ const menu = [
     { label: "Users", href: "/dashboard/users", icon: <GroupIcon /> },
     { label: "Badges", href: "/dashboard/badges", icon: <EmojiEventsIcon /> },
     { label: "Feedback", href: "/dashboard/feedback", icon: <FeedbackIcon /> },
-    { label: "Leaderboard", href: "/dashboard/leaderboard", icon: <LeaderboardIcon /> },
-    { label: "Participants", href: "/dashboard/participants", icon: <AccountCircleIcon /> },
     { label: "Profile", href: "/profile", icon: <AccountCircleIcon /> },
 ];
 

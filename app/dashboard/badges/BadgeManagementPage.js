@@ -1,3 +1,4 @@
+/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
@@ -141,70 +142,41 @@ export default function BadgeManagementPage() {
                 </div>
             ) : (
                 <Grid container spacing={3}>
-                    <Box
-                        sx={{
-                            display: "grid",
-                            gridTemplateColumns: {
-                                xs: "1fr",
-                                sm: "repeat(2, 1fr)",
-                                md: "repeat(3, 1fr)",
-                                lg: "repeat(4, 1fr)",
-                            },
-                            gap: 3,
-                        }}
-                    >
-                        {badges.map((badge) => (
+                    {badges.map((badge) => (
+                        <Grid item xs={12} sm={6} md={4} lg={3} key={badge.id}>
                             <Card
-                                key={badge.id}
-                                sx={{
-                                    p: 2,
-                                    borderRadius: 3,
-                                    boxShadow: 3,
-                                    display: "flex",
-                                    flexDirection: "column",
-                                    justifyContent: "space-between",
-                                    transition: "0.2s ease-in-out",
-                                    "&:hover": {
-                                        transform: "scale(1.02)",
-                                        boxShadow: 6,
-                                    },
-                                }}
+                                className="shadow-sm flex flex-col justify-between"
+                                sx={{ height: 280, display: "flex", p: 2 }}
                             >
-                                <Box display="flex" flexDirection="column" alignItems="center" textAlign="center">
-                                    <Box
-                                        component="img"
+                                <Box className="flex-grow flex flex-col items-center text-center">
+                                    <img
                                         src={badge.image_url}
                                         alt={badge.label}
-                                        sx={{
-                                            width: 80,
-                                            height: 80,
-                                            objectFit: "cover",
-                                            borderRadius: "50%",
-                                            mb: 2,
-                                            border: "2px solid #eee",
-                                        }}
+                                        className="w-20 h-20 object-cover rounded mb-2"
                                     />
-                                    <Typography variant="h6" fontWeight="bold" gutterBottom>
+                                    <Typography variant="subtitle1" className="font-semibold font-sans">
                                         {badge.label}
                                     </Typography>
                                     <Typography
                                         variant="body2"
                                         color="text.secondary"
+                                        className="font-sans text-sm opacity-80 mt-1"
                                         sx={{
-                                            mb: 2,
                                             display: "-webkit-box",
                                             WebkitBoxOrient: "vertical",
                                             WebkitLineClamp: 2,
                                             overflow: "hidden",
-                                            textOverflow: "ellipsis",
                                         }}
                                     >
                                         {badge.description}
                                     </Typography>
                                 </Box>
-                                <Box display="flex" justifyContent="center" gap={1} mt="auto">
+                                <Box className="pt-3 flex justify-center gap-2">
                                     <Tooltip title="Assign to user">
-                                        <IconButton color="primary" onClick={() => setSelectedBadge(badge)}>
+                                        <IconButton
+                                            color="primary"
+                                            onClick={() => setSelectedBadge(badge)}
+                                        >
                                             <AddIcon />
                                         </IconButton>
                                     </Tooltip>
@@ -220,14 +192,17 @@ export default function BadgeManagementPage() {
                                         </IconButton>
                                     </Tooltip>
                                     <Tooltip title="Delete badge">
-                                        <IconButton color="error" onClick={() => confirmDelete(badge)}>
+                                        <IconButton
+                                            color="error"
+                                            onClick={() => confirmDelete(badge)}
+                                        >
                                             <DeleteIcon />
                                         </IconButton>
                                     </Tooltip>
                                 </Box>
                             </Card>
-                        ))}
-                    </Box>
+                        </Grid>
+                    ))}
                 </Grid>
             )}
 

@@ -45,10 +45,11 @@ export async function PUT(req, props) {
 
 // delete user
 export async function DELETE(req, props) {
+    const params = await props.params;
     const session = await requireAdmin(req);
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
 
-    const id = (await props.params).slug;
+    const { id } = params;
 
     const [result] = await db.query("DELETE FROM users WHERE id = ?", [id]);
 

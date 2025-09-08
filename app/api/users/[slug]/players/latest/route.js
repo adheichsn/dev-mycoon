@@ -15,10 +15,9 @@ async function resolveUserId(slug) {
 }
 
 function classify(score) {
-    const n = Number(score) || 0;
-    if (n >= 16) return "gold";
-    if (n >= 12) return "silver";
-    if (n >= 8) return "bronze";
+    if (score >= 16) return "gold";
+    if (score >= 12) return "silver";
+    if (score >= 8) return "bronze";
     return null;
 }
 
@@ -30,164 +29,32 @@ function getFinalBadge({ gold, silver }) {
     return "Learning Advocate";
 }
 
-export async function GET(req, props) {
+export async function GET(_, props) {
     const params = await props.params;
     const userId = await resolveUserId(params.slug);
-    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
-    // Query options
-    const { searchParams } = new URL(req.url);
-    const safeLimit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "1", 10))); // default 1 (terbaru saja)
-    const finalOnly = searchParams.get("finalOnly") === "1"; // hanya event yang final/ada skor
+    if (!userId) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
     try {
-        const [latestPlayer] = await db.execute(
-            `SELECT id
-       FROM players
-       WHERE user_id = ?
-       ORDER BY created_at DESC
-       LIMIT 1`,
-            [userId]
-        );
+        const [latestPlayer] = await db.execute(`
+            SELECT id
+            FROM players
+            WHERE user_id = ?
+            ORDER BY created_at DESC
+            LIMIT 1
+        `, [userId]);
 
-        // ===== BELUM ADA PLAYER =====
         if (!latestPlayer.length) {
-            const [userRow] = await db.execute(
-                `SELECT u.name AS user_name, u.gender, d.name AS division, w.name AS witel
-         FROM users u
-         LEFT JOIN divisions d ON u.division_id = d.id
-         LEFT JOIN witels w ON u.witel_id = w.id
-         WHERE u.id = ?`,
-                [userId]
-            );
+            const [userRow] = await db.execute(`
+                SELECT u.name AS user_name, u.gender, d.name AS division, w.name AS witel
+                FROM users u
+                LEFT JOIN divisions d ON u.division_id = d.id
+                LEFT JOIN witels w ON u.witel_id = w.id
+                WHERE u.id = ?
+            `, [userId]);
+
             const user = userRow[0];
-
-            // 1) via VIEW (latest per user+elearn+tag)
-            const whereFinal = finalOnly ? "AND (e.event_kind = 'final' OR e.score IS NOT NULL)" : "";
-            const [ctxRows] = await db.execute(
-                `SELECT 
-            e.id AS event_id,
-            e.user_id,
-            e.attempt_id,
-            e.event_tag,
-            e.elearning_id,
-            e.elearning_type,
-            e.event_kind,
-            e.step,
-            e.score,
-            e.external_role,
-            e.source,
-            e.created_at AS event_created_at,
-            a.status AS attempt_status,
-            a.progress AS attempt_progress,
-            a.created_at AS attempt_created_at,
-            a.heartbeat_at,
-            a.submitted_at
-         FROM user_elearning_latest_scores e
-         LEFT JOIN elearning_attempts a ON a.id = e.attempt_id
-         WHERE e.user_id = ?
-           ${whereFinal}
-         ORDER BY e.id DESC
-         LIMIT ${safeLimit}`,
-                [userId]
-            );
-
-            let elearningLatestTotalScore = 0;
-            let latestContexts = [];
-
-            if (ctxRows.length) {
-                latestContexts = ctxRows.map((r) => {
-                    if (r.score != null && !isNaN(Number(r.score))) elearningLatestTotalScore += Number(r.score);
-                    let progress = null;
-                    try {
-                        progress = typeof r.attempt_progress === "string" ? JSON.parse(r.attempt_progress) : r.attempt_progress;
-                    } catch { }
-                    const ctx = progress?.context || {};
-                    const reqx = progress?.request || {};
-                    return {
-                        eventId: r.event_id,
-                        attemptId: r.attempt_id,
-                        eventTag: r.event_tag,
-                        elearningId: r.elearning_id,
-                        elearningType: r.elearning_type,
-                        eventKind: r.event_kind,
-                        step: r.step,
-                        score: r.score,
-                        externalRole: r.external_role,
-                        source: r.source,
-                        eventCreatedAt: r.event_created_at,
-                        attempt: {
-                            status: r.attempt_status,
-                            createdAt: r.attempt_created_at,
-                            heartbeatAt: r.heartbeat_at,
-                            submittedAt: r.submitted_at,
-                        },
-                        context: {
-                            callbackUrl: ctx?.callbackUrl ?? null,
-                            scoreParam: ctx?.scoreParam ?? null,
-                            rawQuery: reqx?.rawQuery ?? null,
-                            userAgent: reqx?.userAgent ?? null,
-                            ipAddress: reqx?.ipAddress ?? null,
-                        },
-                    };
-                });
-            }
-
-            // 2) Fallback: langsung dari elearning_events
-            if (latestContexts.length === 0) {
-                const whereFinal2 = finalOnly ? "AND (e.event_kind = 'final' OR e.score IS NOT NULL)" : "";
-                const [rawEv] = await db.execute(
-                    `SELECT 
-              e.id AS event_id, e.user_id, e.attempt_id,
-              e.event_tag, e.elearning_id, e.elearning_type,
-              e.event_kind, e.step, e.score, e.external_role, e.source, e.created_at AS event_created_at,
-              a.status AS attempt_status, a.progress AS attempt_progress, a.created_at AS attempt_created_at,
-              a.heartbeat_at, a.submitted_at
-           FROM elearning_events e
-           LEFT JOIN elearning_attempts a ON a.id = e.attempt_id
-           WHERE e.user_id = ?
-             ${whereFinal2}
-           ORDER BY e.id DESC
-           LIMIT ${safeLimit}`,
-                    [userId]
-                );
-
-                latestContexts = rawEv.map((r) => {
-                    if (r.score != null && !isNaN(Number(r.score))) elearningLatestTotalScore += Number(r.score);
-                    let progress = null;
-                    try {
-                        progress = typeof r.attempt_progress === "string" ? JSON.parse(r.attempt_progress) : r.attempt_progress;
-                    } catch { }
-                    const ctx = progress?.context || {};
-                    const reqx = progress?.request || {};
-                    return {
-                        eventId: r.event_id,
-                        attemptId: r.attempt_id,
-                        eventTag: r.event_tag,
-                        elearningId: r.elearning_id,
-                        elearningType: r.elearning_type,
-                        eventKind: r.event_kind,
-                        step: r.step,
-                        score: r.score,
-                        externalRole: r.external_role,
-                        source: r.source,
-                        eventCreatedAt: r.event_created_at,
-                        attempt: {
-                            status: r.attempt_status,
-                            createdAt: r.attempt_created_at,
-                            heartbeatAt: r.heartbeat_at,
-                            submittedAt: r.submitted_at,
-                        },
-                        context: {
-                            callbackUrl: ctx?.callbackUrl ?? null,
-                            scoreParam: ctx?.scoreParam ?? null,
-                            rawQuery: reqx?.rawQuery ?? null,
-                            userAgent: reqx?.userAgent ?? null,
-                            ipAddress: reqx?.ipAddress ?? null,
-                        },
-                    };
-                });
-            }
 
             return NextResponse.json({
                 user: {
@@ -206,61 +73,61 @@ export async function GET(req, props) {
                     probingScore: 0,
                     solutionScore: 0,
                     objectionAndClosingScore: 0,
-                    totalScore: 0,
                     createdAt: null,
                     scenarioData: null,
                     journalDatas: [],
                     badgeEvaluation: {
                         evaluatedBadge: "",
-                        medalStats: { gold: 0, silver: 0, bronze: 0 },
-                    },
-                },
-                elearningLatestContexts: latestContexts,
-                elearningLatestTotalScore, // sum skor (respect limit/finalOnly)
+                        medalStats: {
+                            gold: 0,
+                            silver: 0,
+                            bronze: 0
+                        }
+                    }
+                }
             });
         }
 
-        // ===== ADA PLAYER =====
         const playerId = latestPlayer[0].id;
 
-        const [rows] = await db.execute(
-            `SELECT 
-          p.id AS player_id,
-          p.attempt_id,
-          p.game_stage_progress,
-          p.target_company_selected,
-          p.ivca_company_result,
-          p.prospecting_and_profiling_score,
-          p.rapport_score,
-          p.probing_score,
-          p.solution_score,
-          p.objection_and_closing_score,
-          p.scenario_json,
-          p.created_at,
-          u.name AS user_name,
-          u.gender,
-          d.name AS division,
-          w.name AS witel
-       FROM players p
-       JOIN users u ON p.user_id = u.id
-       LEFT JOIN divisions d ON u.division_id = d.id
-       LEFT JOIN witels w ON u.witel_id = w.id
-       WHERE p.id = ?`,
-            [playerId]
-        );
+        const [rows] = await db.execute(`
+            SELECT 
+                p.id AS player_id,
+                p.game_stage_progress,
+                p.target_company_selected,
+                p.ivca_company_result,
+                p.prospecting_and_profiling_score,
+                p.rapport_score,
+                p.probing_score,
+                p.solution_score,
+                p.objection_and_closing_score,
+                p.scenario_json,
+                p.created_at,
+                u.name AS user_name,
+                u.gender,
+                d.name AS division,
+                w.name AS witel
+            FROM players p
+            JOIN users u ON p.user_id = u.id
+            LEFT JOIN divisions d ON u.division_id = d.id
+            LEFT JOIN witels w ON u.witel_id = w.id
+            WHERE p.id = ?
+        `, [playerId]);
+
         const row = rows[0];
 
-        const [journals] = await db.execute(
-            `SELECT game_stage, content, created_at
-       FROM player_journals
-       WHERE player_id = ?
-       ORDER BY created_at ASC`,
-            [playerId]
-        );
+        const [journals] = await db.execute(`
+            SELECT game_stage, content, created_at
+            FROM player_journals
+            WHERE player_id = ?
+            ORDER BY created_at ASC
+        `, [playerId]);
 
         let scenarioData = null;
         try {
-            scenarioData = typeof row.scenario_json === "string" ? JSON.parse(row.scenario_json) : row.scenario_json;
+            scenarioData = typeof row.scenario_json === "string"
+                ? JSON.parse(row.scenario_json)
+                : row.scenario_json;
         } catch { }
 
         const mainScores = [
@@ -268,112 +135,21 @@ export async function GET(req, props) {
             row.rapport_score,
             row.probing_score,
             row.solution_score,
-            row.objection_and_closing_score,
-        ].map((x) => Number(x) || 0);
+            row.objection_and_closing_score
+        ];
 
         let gold = 0, silver = 0, bronze = 0;
-        for (const s of mainScores) {
-            const type = classify(s);
+        for (const score of mainScores) {
+            const type = classify(score);
             if (type === "gold") gold++;
             else if (type === "silver") silver++;
             else if (type === "bronze") bronze++;
         }
-        const badgeResult = { evaluatedBadge: getFinalBadge({ gold, silver, bronze }), medalStats: { gold, silver, bronze } };
-        const playerTotalScore = mainScores.reduce((a, v) => a + v, 0);
 
-        // Elearning block
-        let elearning = {
-            attemptId: row.attempt_id ?? null,
-            attempt: null,
-            events: [],
-            context: null,
-            totalScore: 0,
+        const badgeResult = {
+            evaluatedBadge: getFinalBadge({ gold, silver, bronze }),
+            medalStats: { gold, silver, bronze }
         };
-
-        if (row.attempt_id) {
-            const [attRows] = await db.execute(
-                `SELECT 
-            id, user_id, event_tag, elearning_id, elearning_type,
-            status, progress, heartbeat_at, submitted_at, expires_at, created_at
-         FROM elearning_attempts
-         WHERE id = ?
-         LIMIT 1`,
-                [row.attempt_id]
-            );
-            const att = attRows[0];
-
-            let progress = null;
-            try {
-                progress = typeof att?.progress === "string" ? JSON.parse(att.progress) : att?.progress;
-            } catch { }
-
-            const [evRows] = await db.execute(
-                `SELECT 
-            id AS event_id, event_kind, step, score, external_role,
-            event_tag, elearning_id, elearning_type, source, created_at
-         FROM elearning_events
-         WHERE attempt_id = ?
-         ORDER BY id ASC`,
-                [row.attempt_id]
-            );
-
-            elearning.totalScore = evRows.reduce((acc, e) => acc + (Number(e.score) || 0), 0);
-            elearning.attempt = att
-                ? {
-                    status: att.status,
-                    createdAt: att.created_at,
-                    heartbeatAt: att.heartbeat_at,
-                    submittedAt: att.submitted_at,
-                    expiresAt: att.expires_at,
-                    eventTag: att.event_tag,
-                    elearningId: att.elearning_id,
-                    elearningType: att.elearning_type,
-                }
-                : null;
-
-            elearning.events = evRows.map((e) => ({
-                eventId: e.event_id,
-                eventKind: e.event_kind,
-                step: e.step,
-                score: e.score,
-                externalRole: e.external_role,
-                eventTag: e.event_tag,
-                elearningId: e.elearning_id,
-                elearningType: e.elearning_type,
-                source: e.source,
-                createdAt: e.created_at,
-            }));
-
-            const ctx = progress?.context || {};
-            const reqx = progress?.request || {};
-            elearning.context = {
-                eventTag: att?.event_tag ?? ctx?.eventTag ?? null,
-                elearningId: att?.elearning_id ?? ctx?.elearningId ?? null,
-                elearningType: att?.elearning_type ?? ctx?.elearningType ?? null,
-                callbackUrl: ctx?.callbackUrl ?? null,
-                scoreParam: ctx?.scoreParam ?? null,
-                rawQuery: reqx?.rawQuery ?? null,
-                userAgent: reqx?.userAgent ?? null,
-                ipAddress: reqx?.ipAddress ?? null,
-            };
-        } else {
-            // TANPA attempt → ambil event terbaru user (respect limit & finalOnly)
-            const whereFinal3 = finalOnly ? "AND (e.event_kind = 'final' OR e.score IS NOT NULL)" : "";
-            const [evRows] = await db.execute(
-                `SELECT 
-            id AS event_id, attempt_id, event_tag, elearning_id, elearning_type,
-            event_kind, step, score, external_role, source, created_at
-         FROM elearning_events e
-         WHERE e.user_id = ? AND e.attempt_id IS NULL
-           ${whereFinal3}
-         ORDER BY e.id DESC
-         LIMIT ${safeLimit}`,
-                [userId]
-            );
-            elearning.events = evRows;
-            elearning.totalScore = evRows.reduce((a, e) => a + (Number(e.score) || 0), 0);
-            elearning.context = null;
-        }
 
         return NextResponse.json({
             user: {
@@ -387,23 +163,22 @@ export async function GET(req, props) {
                 gameStageProgress: row.game_stage_progress,
                 targetCompanySelected: row.target_company_selected,
                 ivcaCompanyResult: row.ivca_company_result,
-                prospectingAndProfilingScore: mainScores[0],
-                rapportScore: mainScores[1],
-                probingScore: mainScores[2],
-                solutionScore: mainScores[3],
-                objectionAndClosingScore: mainScores[4],
-                totalScore: playerTotalScore,
+                prospectingAndProfilingScore: row.prospecting_and_profiling_score,
+                rapportScore: row.rapport_score,
+                probingScore: row.probing_score,
+                solutionScore: row.solution_score,
+                objectionAndClosingScore: row.objection_and_closing_score,
                 createdAt: row.created_at,
                 scenarioData,
                 journalDatas: journals,
-                badgeEvaluation: badgeResult,
-            },
-            elearning,
+                badgeEvaluation: badgeResult
+            }
         });
+
     } catch (err) {
-        return NextResponse.json(
-            { error: "Failed to load latest player data", detail: err.message },
-            { status: 500 }
-        );
+        return NextResponse.json({
+            error: "Failed to load latest player data",
+            detail: err.message
+        }, { status: 500 });
     }
 }

@@ -22,7 +22,7 @@ export async function DELETE(req, context) {
 }
 
 export async function PUT(req, context) {
-    const { id: badgeId } = (await context.params);
+    const { id: badgeId } = context.params;
 
     try {
         const body = await req.json();

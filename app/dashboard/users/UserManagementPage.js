@@ -15,8 +15,6 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
-import SearchUserInput from "./SearchUserInput";
-import Button from "@mui/material/Button";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -25,7 +23,6 @@ export default function UserManagementPage() {
     const [assignTarget, setAssignTarget] = useState(null);
     const [loading, setLoading] = useState(false);
     const [selectedProgressUser, setSelectedProgressUser] = useState(null);
-    const [searchTerm, setSearchTerm] = useState("");
     const [snackbar, setSnackbar] = useState({
         open: false,
         message: "",
@@ -96,58 +93,6 @@ export default function UserManagementPage() {
         setDeleteUser(null);
     };
 
-    const handleExportCSV = () => {
-        const headers = [
-            "No",
-            "Name",
-            "Email",
-            "Username",
-            "Role",
-            "Division",
-            "Witel",
-            "Badges",
-            "Created At",
-        ];
-
-        const filteredUsers = users.filter((user) => {
-            const term = searchTerm.toLowerCase();
-            return (
-                user.name?.toLowerCase().includes(term) ||
-                user.email?.toLowerCase().includes(term) ||
-                user.username?.toLowerCase().includes(term)
-            );
-        });
-
-        const rows = filteredUsers.map((user, index) => [
-            index + 1,
-            user.name,
-            user.email,
-            user.username,
-            user.role,
-            user.division,
-            user.witel,
-            (user.badges || []).map((badge) => badge.label).join(", "),
-            new Date(user.created_at).toLocaleString("id-ID"),
-        ]);
-
-        const csvContent = [
-            headers.join(";"),
-            ...rows.map((row) =>
-                row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(";")
-            ),
-        ].join("\n");
-
-        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", `users_${Date.now()}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    };
-
-
     const showSnackbar = (message, severity) => {
         setSnackbar({ open: true, message, severity });
     };
@@ -176,20 +121,20 @@ export default function UserManagementPage() {
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },
-        // { field: "job_position", headerName: "Job Position", flex: 1 },
+        { field: "job_position", headerName: "Job Position", flex: 1 },
         { field: "division", headerName: "Division", flex: 1 },
         { field: "witel", headerName: "Witel", flex: 1 },
-        // {
-        //     field: "trex",
-        //     headerName: "Trex",
-        //     flex: 1,
-        //     renderCell: (params) =>
-        //         params.value !== null && params.value !== undefined ? (
-        //             <span>{params.value}</span>
-        //         ) : (
-        //             <span className="text-gray-400 italic">N/A</span>
-        //         ),
-        // },
+        {
+            field: "trex",
+            headerName: "Trex",
+            flex: 1,
+            renderCell: (params) =>
+                params.value !== null && params.value !== undefined ? (
+                    <span>{params.value}</span>
+                ) : (
+                    <span className="text-gray-400 italic">N/A</span>
+                ),
+        },
         {
             field: "badges",
             headerName: "Badges",
@@ -252,24 +197,6 @@ export default function UserManagementPage() {
         <div className="p-4">
             <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
 
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-4">
-                <Button variant="contained" onClick={handleExportCSV}>
-                    Export CSV
-                </Button>
-
-                <div className="w-full md:w-1/3">
-                    <SearchUserInput
-                        value={searchTerm}
-                        onChange={setSearchTerm}
-                        options={users.map((user) =>
-                            user.name || user.email || user.username
-                                ? `${user.name || ""} (${user.email || user.username})`
-                                : ""
-                        )}
-                    />
-                </div>
-            </div>
-
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
                 {loading ? (
                     <div className="flex justify-center items-center h-64">
@@ -281,44 +208,25 @@ export default function UserManagementPage() {
                         />
                     </div>
                 ) : (
-                    <div className="overflow-x-auto">
-                        <div style={{ minWidth: "1000px", height: "calc(100vh - 250px)" }}>
-                            <DataGrid
-                                rows={users.filter((user) => {
-                                    const term = searchTerm.toLowerCase();
-                                    return (
-                                        user.name?.toLowerCase().includes(term) ||
-                                        user.email?.toLowerCase().includes(term) ||
-                                        user.username?.toLowerCase().includes(term)
-                                    );
-                                })}
-                                columns={columns}
-                                getRowId={(row) => row.id}
-                                pageSize={10}
-                                rowsPerPageOptions={[10, 25, 50]}
-                                disableSelectionOnClick
-                                sx={{
-                                    fontFamily: "inherit",
-                                    fontSize: 15,
-                                    "& .MuiDataGrid-columnHeaders": {
-                                        backgroundColor: "#f8f9fa",
-                                        fontWeight: "bold",
-                                        fontSize: 15,
-                                        textTransform: "uppercase",
-                                    },
-                                    "& .MuiDataGrid-cell": {
-                                        lineHeight: "1.6rem",
-                                        py: 1.2,
-                                    },
-                                    "& .MuiDataGrid-row": {
-                                        maxHeight: "none !important",
-                                    },
-                                    "& .MuiDataGrid-virtualScroller": {
-                                        overflow: "auto !important",
-                                    },
-                                }}
-                            />
-                        </div>
+                    <div style={{ minWidth: "768px", height: 480 }}>
+                        <DataGrid
+                            rows={users}
+                            columns={columns}
+                            getRowId={(row) => row.id}
+                            pageSize={10}
+                            rowsPerPageOptions={[10, 25, 50]}
+                            disableSelectionOnClick
+                            sx={{
+                                fontFamily: "inherit",
+                                fontSize: 14,
+                                "& .MuiDataGrid-columnHeaders": {
+                                    backgroundColor: "#f8f9fa",
+                                },
+                                "& .MuiDataGrid-cell": {
+                                    lineHeight: "1.5rem",
+                                },
+                            }}
+                        />
                     </div>
                 )}
             </div>

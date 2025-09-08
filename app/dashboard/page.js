@@ -14,24 +14,18 @@ const logoPaths = [
 
 export default function page() {
     return (
-        <div className="px-4 sm:px-6 lg:px-8 py-6">
-            <h1 className="text-2xl font-bold mb-2">Welcome, Admin</h1>
-            <p className="mb-6 text-gray-600">Select a menu from the sidebar to get started.</p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6">
+        <div>
+            <h1 className="text-2xl font-bold mb-4">Welcome, Admin</h1>
+            <p>Select a menu from the sidebar to get started.</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-6 items-center">
                 {logoPaths.map((path, i) => (
-                    <div
+                    <Image
                         key={i}
-                        className="bg-white rounded-xl shadow-md p-4 flex justify-center items-center hover:shadow-lg transition-all duration-300"
-                    >
-                        <Image
-                            src={path}
-                            alt={`Logo ${i + 1}`}
-                            width={120}
-                            height={120}
-                            className="object-contain h-20 w-auto"
-                        />
-                    </div>
+                        src={path}
+                        alt={`Logo ${i + 1}`}
+                        width={200}
+                        height={200}
+                    />
                 ))}
             </div>
         </div>

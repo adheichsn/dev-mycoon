@@ -22,7 +22,6 @@ export default function LoginForm() {
     const [message, setMessage] = useState("");
     const [type, setType] = useState("error");
     const [open, setOpen] = useState(false);
-    const [loginMethod, setLoginMethod] = useState("sso");
 
     const router = useRouter();
 
@@ -36,92 +35,82 @@ export default function LoginForm() {
         return null;
     };
 
-const handleSubmit = async (e) => {
-    e.preventDefault();
-    setLoading(true);
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setLoading(true);
 
-    if (!username || !password) {
-        setMessage("Semua field wajib diisi");
-        setType("error");
-        setOpen(true);
-        setLoading(false);
-        return;
-    }
-
-    const endpoint = loginMethod === "sso" ? "/api/auth/sso-login" : "/api/auth/login";
-
-    try {
-        const res = await fetch(endpoint, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                username: loginMethod === "sso" ? username : undefined,
-                email: loginMethod === "local" ? username : undefined,
-                password,
-            }),
-        });
-
-        const data = await res.json();
-
-        if (!res.ok) {
-            setMessage(data.message || "Gagal login");
+        if (!username || !password) {
+            setMessage("Username dan password wajib diisi");
             setType("error");
             setOpen(true);
+            setLoading(false);
             return;
         }
 
-        const token = data.token || data.data?.token;
+        try {
+            const res = await fetch("/api/auth/sso-login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password }),
+            });
 
-        if (!token) {
-            setMessage("Login sukses tapi token tidak ditemukan");
-            setType("error");
-            setOpen(true);
-            return;
-        }
+            const data = await res.json();
 
-        localStorage.setItem("accessToken", token);
-        if (loginMethod === "sso") {
+            if (!res.ok) {
+                setMessage(data.message || "Login SSO gagal");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            const { token, email, name, nik, role = "user" } = data.data || {};
+
+            if (!token) {
+                setMessage("Login SSO sukses tapi tidak ada token.");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            // Simpan token ke localStorage
+            localStorage.setItem("accessToken", token);
+
+            // Login ke NextAuth
             await signIn("sso", {
                 token,
-                email: data.data?.email,
-                name: data.data?.name,
-                nik: data.data?.nik,
-                role: data.data?.role,
-                redirect: false,  // Mengatur redirect di sini
+                email,
+                name,
+                nik,
+                role,
+                redirect: false,
             });
-        } else {
-            await signIn("credentials", {
-                token,
-                email: username,
-                password,
-                redirect: false,  // Mengatur redirect di sini
-            });
-        }
 
-        const session = await waitForSession();
-        if (!session?.user) {
-            setMessage("Login berhasil tapi session belum aktif");
+            // Tunggu session aktif
+            const session = await waitForSession();
+            if (!session?.user) {
+                setMessage("Login berhasil tapi session belum aktif");
+                setType("error");
+                setOpen(true);
+                return;
+            }
+
+            // Tampilkan success snackbar dan delay redirect agar snackbar sempat tampil
+            setMessage("Login berhasil. Mengarahkan...");
+            setType("success");
+            setOpen(true);
+
+            setTimeout(() => {
+                window.location.href = role === "admin" ? "/dashboard" : "/simulation";
+            }, 1000);
+
+        } catch (err) {
+            setMessage("Gagal login SSO: " + err.message);
             setType("error");
             setOpen(true);
-            return;
+        } finally {
+            setLoading(false);
         }
-
-        setMessage("Login berhasil. Mengarahkan...");
-        setType("success");
-        setOpen(true);
-
-        // Ganti window.location.href dengan router.push()
-        router.push(session.user.role === "admin" ? "/dashboard" : "/simulation");
-
-    } catch (err) {
-        setMessage("Gagal login: " + err.message);
-        setType("error");
-        setOpen(true);
-    } finally {
-        setLoading(false);
-    }
-};
-
+    };
 
     return (
         <div className="flex min-h-screen w-full">
@@ -153,45 +142,16 @@ const handleSubmit = async (e) => {
                         Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
 
-                    <div className="mb-4 flex justify-center gap-2">
-                        <button
-                            type="button"
-                            onClick={() => setLoginMethod("sso")}
-                            className={`px-4 py-2 rounded ${loginMethod === "sso" ? "bg-red-600 text-white" : "bg-gray-200 text-gray-700"}`}
-                        >
-                            SSO
-                        </button>
-                        <button
-                            type="button"
-                            onClick={() => setLoginMethod("local")}
-                            className={`px-4 py-2 rounded ${loginMethod === "local" ? "bg-red-600 text-white" : "bg-gray-200 text-gray-700"}`}
-                        >
-                            Email
-                        </button>
-                    </div>
-
-                    {loginMethod === "sso" ? (
-                        <TextField
-                            label="NIK/Email"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            required
-                            fullWidth
-                            margin="normal"
-                            placeholder="Masukkan NIK/Email"
-                        />
-                    ) : (
-                        <TextField
-                            label="Email"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            required
-                            fullWidth
-                            margin="normal"
-                            placeholder="Masukkan Email"
-                            type="email"
-                        />
-                    )}
+                    <TextField
+                        label="Email atau NIK"
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        required
+                        fullWidth
+                        margin="normal"
+                        placeholder="Masukkan Email atau NIK"
+                    />
 
                     <TextField
                         label="Kata Sandi"
@@ -251,24 +211,12 @@ const handleSubmit = async (e) => {
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
 
-                    {loginMethod === "local" && (
-                        <p className="text-sm text-center text-gray-500 mt-6">
-                            Belum punya akun?{" "}
-                            <Link
-                                href="/pages/register"
-                                target="_blank"
-                                className="text-red-600 font-medium hover:underline"
-                            >
-                                Buat Akun
-                            </Link>
-                        </p>
-                    )}
-
-                    {loginMethod === "sso" && (
-                        <p className="text-sm text-center text-gray-500 mt-6">
-                            Hubungi admin untuk mendapatkan akses akun Telkom SSO.
-                        </p>
-                    )}
+                    <p className="text-sm text-center text-gray-500 mt-6">
+                        Belum punya akun?{" "}
+                        <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">
+                            Buat Akun
+                        </Link>
+                    </p>
 
                     <p className="text-xs text-center text-gray-400 mt-8">
                         © 2025 smarteye.id x marshall. All Rights Reserved.
