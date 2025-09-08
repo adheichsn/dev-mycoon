@@ -1,72 +1,84 @@
+// /app/api/auth/login/route.js
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const trimOrNull = (v) => {
+    if (v == null) return null;
+    const s = String(v).trim();
+    return s.length ? s : null;
+};
+const looksLikeEmail = (s) => /\S+@\S+\.\S+/.test(String(s || ""));
 
 export async function POST(req) {
     try {
-        const { email, password } = await req.json();
+        const body = await req.json();
+        const username = trimOrNull(body?.username ?? body?.email);
+        const password = trimOrNull(body?.password);
 
-        // Validasi input
-        if (!email || !password) {
-            return new Response(
-                JSON.stringify({ message: "Email and password are required" }),
-                { status: 400, headers: { "Content-Type": "application/json" } }
-            );
+        if (!username || !password) {
+            return new Response(JSON.stringify({ message: "Email/NIK dan password wajib diisi" }),
+                { status: 400, headers: { "Content-Type": "application/json" } });
         }
 
-        // Cari user berdasarkan email
-        const [users] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
-        if (users.length === 0) {
-            return new Response(
-                JSON.stringify({ message: "Invalid credentials" }),
-                { status: 401, headers: { "Content-Type": "application/json" } }
-            );
+        const emailParam = looksLikeEmail(username) ? username : null;
+        const nikParam = !looksLikeEmail(username) ? username : null;
+
+        const [rows] = await db.query(
+            `SELECT * FROM users 
+       WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+       LIMIT 1`,
+            [emailParam, emailParam, nikParam, nikParam]
+        );
+
+        if (!rows.length) {
+            return new Response(JSON.stringify({ message: "Invalid credentials" }),
+                { status: 401, headers: { "Content-Type": "application/json" } });
         }
 
-        const user = users[0];
+        const user = rows[0];
 
-        // Verifikasi password
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return new Response(
-                JSON.stringify({ message: "Invalid credentials" }),
-                { status: 401, headers: { "Content-Type": "application/json" } }
-            );
+        // akun SSO tidak boleh lewat lokal
+        if (user.is_sso) {
+            return new Response(JSON.stringify({ message: "Akun SSO. Silakan login via SSO." }),
+                { status: 403, headers: { "Content-Type": "application/json" } });
         }
 
-        // Buat JWT token
+        const ok = await bcrypt.compare(password, user.password || "");
+        if (!ok) {
+            return new Response(JSON.stringify({ message: "Invalid credentials" }),
+                { status: 401, headers: { "Content-Type": "application/json" } });
+        }
+
+        const jwtSecret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
+        if (!jwtSecret) {
+            return new Response(JSON.stringify({ message: "JWT secret belum dikonfigurasi" }),
+                { status: 500, headers: { "Content-Type": "application/json" } });
+        }
+
         const token = jwt.sign(
-            {
-                id: user.id,
-                email: user.email,
-                role: user.role,
-            },
-            JWT_SECRET,
+            { id: user.id, email: user.email || null, role: user.role || "user" },
+            jwtSecret,
             { expiresIn: "3d" }
         );
 
-        // Kirim response dengan token dan user info
-        return new Response(
-            JSON.stringify({
-                message: "Login successful",
+        return new Response(JSON.stringify({
+            success: true,
+            data: {
                 token,
                 user: {
                     id: user.id,
                     name: user.name,
-                    email: user.email,
-                    role: user.role,
+                    email: user.email || null,
+                    role: user.role || "user",
+                    nik: user.nik || null,
                     profile_picture: user.profile_picture || null,
-                },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-        );
+                }
+            }
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
     } catch (error) {
-        console.error("Login error:", error);
-        return new Response(
-            JSON.stringify({ message: "Internal server error" }),
-            { status: 500, headers: { "Content-Type": "application/json" } }
-        );
+        console.error("Local login error:", { message: error?.message, code: error?.code, sql: error?.sqlMessage });
+        return new Response(JSON.stringify({ message: "Internal server error" }),
+            { status: 500, headers: { "Content-Type": "application/json" } });
     }
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { signIn, getSession } from "next-auth/react";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
@@ -15,6 +14,7 @@ import Image from "next/image";
 import IntegrationNoticeDialog from "./ui/IntegrationNoticeDialog";
 
 export default function LoginForm() {
+    const [mode, setMode] = useState("sso"); // "sso" | "email"
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
@@ -23,14 +23,11 @@ export default function LoginForm() {
     const [type, setType] = useState("error");
     const [open, setOpen] = useState(false);
 
-    const router = useRouter();
-
-    // Helper untuk menunggu session aktif
     const waitForSession = async (maxTries = 10, interval = 300) => {
         for (let i = 0; i < maxTries; i++) {
             const session = await getSession();
             if (session?.user) return session;
-            await new Promise((resolve) => setTimeout(resolve, interval));
+            await new Promise((r) => setTimeout(r, interval));
         }
         return null;
     };
@@ -48,63 +45,54 @@ export default function LoginForm() {
         }
 
         try {
-            const res = await fetch("/api/auth/sso-login", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username, password }),
+            if (mode === "sso") {
+                const res = await fetch("/api/auth/sso-login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username: String(username).trim(), password }),
+                });
+                const data = await res.json();
+                if (!res.ok) {
+                    setMessage(data?.message || "Login SSO gagal");
+                    setType("error");
+                    setOpen(true);
+                    return;
+                }
+                const { token, email, name, nik, role = "user" } = data?.data || {};
+                if (!token) {
+                    setMessage("Login SSO sukses tapi token tidak ada");
+                    setType("error");
+                    setOpen(true);
+                    return;
+                }
+                await signIn("sso", {
+                    token,
+                    email,
+                    name,
+                    nik,
+                    role,
+                    redirect: true,
+                    callbackUrl: "/simulation",
+                });
+                return;
+            }
+
+            // mode "email" (lokal)
+            const res = await signIn("credentials", {
+                email: String(username).trim(), // bisa email/NIK (dibaca di NextAuth)
+                password,
+                redirect: true,
+                callbackUrl: "/simulation",
             });
 
-            const data = await res.json();
-
-            if (!res.ok) {
-                setMessage(data.message || "Login SSO gagal");
+            if (res?.error) {
+                setMessage(res.error || "Login gagal");
                 setType("error");
                 setOpen(true);
                 return;
             }
-
-            const { token, email, name, nik, role = "user" } = data.data || {};
-
-            if (!token) {
-                setMessage("Login SSO sukses tapi tidak ada token.");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            // Simpan token ke localStorage
-            localStorage.setItem("accessToken", token);
-
-            // Login ke NextAuth
-            await signIn("sso", {
-                token,
-                email,
-                name,
-                nik,
-                role,
-                redirect: false,
-            });
-
-            // Tunggu session aktif
-            const session = await waitForSession();
-            if (!session?.user) {
-                setMessage("Login berhasil tapi session belum aktif");
-                setType("error");
-                setOpen(true);
-                return;
-            }
-
-            // Tampilkan success snackbar dan delay redirect agar snackbar sempat tampil
-            setMessage("Login berhasil. Mengarahkan...");
-            setType("success");
-            setOpen(true);
-
-            setTimeout(() => {
-                window.location.href = role === "admin" ? "/dashboard" : "/simulation";
-            }, 1000);
-
         } catch (err) {
-            setMessage("Gagal login SSO: " + err.message);
+            setMessage("Gagal login: " + (err?.message || "unknown"));
             setType("error");
             setOpen(true);
         } finally {
@@ -118,7 +106,6 @@ export default function LoginForm() {
             <div className="relative w-full md:w-1/2 bg-white flex items-center justify-center px-6 overflow-hidden">
                 <div className="absolute top-0 right-0 w-[900px] h-[900px] bg-no-repeat bg-contain bg-[url('/image/bg.png')] z-0 opacity-10" />
 
-                {/* Snackbar di paling atas */}
                 <Snackbar
                     open={open}
                     autoHideDuration={4000}
@@ -142,15 +129,33 @@ export default function LoginForm() {
                         Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
 
+                    {/* Toggle SSO / Email */}
+                    <div className="flex justify-center gap-2 mb-3">
+                        <button
+                            type="button"
+                            className={`px-4 py-1 rounded ${mode === "sso" ? "bg-red-600 text-white" : "bg-gray-200"}`}
+                            onClick={() => setMode("sso")}
+                        >
+                            Telkom / myDigiLearn
+                        </button>
+                        <button
+                            type="button"
+                            className={`px-4 py-1 rounded ${mode === "email" ? "bg-red-600 text-white" : "bg-gray-200"}`}
+                            onClick={() => setMode("email")}
+                        >
+                            Akun GBL
+                        </button>
+                    </div>
+
                     <TextField
-                        label="Email atau NIK"
+                        label={mode === "sso" ? "Email/NIK Telkom" : "Email GBL"}
                         type="text"
                         value={username}
                         onChange={(e) => setUsername(e.target.value)}
                         required
                         fullWidth
                         margin="normal"
-                        placeholder="Masukkan Email atau NIK"
+                        placeholder={mode === "sso" ? "Masukkan NIK/Email Telkom" : "Masukkan Email GBL"}
                     />
 
                     <TextField
@@ -176,7 +181,11 @@ export default function LoginForm() {
                     />
 
                     <div className="flex items-center justify-end text-sm mt-2 mb-6">
-                        <Link href="https://mydigilearn.id/auth/forgot-password" target="_blank" className="text-red-600 hover:underline">
+                        <Link
+                            href="https://mydigilearn.id/auth/forgot-password"
+                            target="_blank"
+                            className="text-red-600 hover:underline"
+                        >
                             Lupa Kata Sandi?
                         </Link>
                     </div>
@@ -186,37 +195,17 @@ export default function LoginForm() {
                         disabled={loading}
                         className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold flex items-center justify-center"
                     >
-                        {loading && (
-                            <svg
-                                className="animate-spin h-5 w-5 mr-2 text-white"
-                                xmlns="http://www.w3.org/2000/svg"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                            >
-                                <circle
-                                    className="opacity-25"
-                                    cx="12"
-                                    cy="12"
-                                    r="10"
-                                    stroke="currentColor"
-                                    strokeWidth="4"
-                                />
-                                <path
-                                    className="opacity-75"
-                                    fill="currentColor"
-                                    d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-                                />
-                            </svg>
-                        )}
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
 
-                    <p className="text-sm text-center text-gray-500 mt-6">
-                        Belum punya akun?{" "}
-                        <Link href="https://mydigilearn.id/auth/register" target="_blank" className="text-red-600 font-medium hover:underline">
-                            Buat Akun
-                        </Link>
-                    </p>
+                    {/* —— CATATAN SPESIFIK SSO —— */}
+                    {mode === "sso" && (
+                        <p className="text-sm text-center text-gray-500 mt-6">
+                            Bila tidak mempunyai akun harap hubungi tim myDigiLearn.
+                        </p>
+                    )}
+
+                    {/* Di mode email: TIDAK ada apa-apa (tidak menampilkan "Buat Akun") */}
 
                     <p className="text-xs text-center text-gray-400 mt-8">
                         © 2025 smarteye.id x marshall. All Rights Reserved.
@@ -227,7 +216,13 @@ export default function LoginForm() {
             <div className="hidden md:flex w-1/2 bg-cover bg-center bg-[url('/image/bg-merah.png')] text-white relative items-center justify-center">
                 <div className="flex flex-col items-center text-center px-8">
                     <h2 className="text-2xl font-semibold mb-6">Game On - Skill Up</h2>
-                    <Image src="/image/mycoon-laptop.png" alt="Raccoon Mascot" width={500} height={500} className="max-w-full h-auto" />
+                    <Image
+                        src="/image/mycoon-laptop.png"
+                        alt="Raccoon Mascot"
+                        width={500}
+                        height={500}
+                        className="max-w-full h-auto"
+                    />
                 </div>
             </div>
         </div>
