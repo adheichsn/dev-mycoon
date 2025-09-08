@@ -1,70 +1,41 @@
 import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
-import { jwtVerify } from "jose";
+import jwt from "jsonwebtoken";
 
-const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET;
-
-async function verifyJwt(token) {
-    if (!token || !NEXTAUTH_SECRET) return null;
-    try {
-        const { payload } = await jwtVerify(
-            token,
-            new TextEncoder().encode(NEXTAUTH_SECRET)
-        );
-        return payload;
-    } catch {
-        return null;
-    }
-}
+const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
 
 export async function middleware(req) {
     const { pathname } = req.nextUrl;
 
-    // 1) Ambil token NextAuth (cookie) – ini cara utama
-    let token = await getToken({ req, secret: NEXTAUTH_SECRET });
+    // 1. Cek token dari NextAuth session (cookies)
+    let token = await getToken({ req, secret });
 
-    // 2) Fallback: Authorization: Bearer <jwt> (mis. dari fetch client)
+    // 2. Kalau belum ada, cek dari Authorization header (Bearer)
     if (!token) {
-        const authHeader = req.headers.get("authorization") || "";
-        if (authHeader.startsWith("Bearer ")) {
-            const raw = authHeader.slice(7).trim();
-            token = await verifyJwt(raw);
+        const authHeader = req.headers.get("authorization");
+        if (authHeader && authHeader.startsWith("Bearer ")) {
+            const jwtToken = authHeader.split(" ")[1];
+            try {
+                token = jwt.verify(jwtToken, secret);
+            } catch (err) {
+                // Token invalid, do nothing (biar jatuh ke redirect)
+            }
         }
     }
 
-    // 3) Fallback: cookie "app-token" (kalau kamu set manual)
-    if (!token) {
-        const cookieToken = req.cookies.get("app-token")?.value;
-        if (cookieToken) token = await verifyJwt(cookieToken);
-    }
-
-    // === Proteksi route ===
-    const isProtected = pathname.startsWith("/dashboard") || pathname.startsWith("/simulation");
-
-    if (!token && isProtected) {
-        // belum login → ke halaman login
+    // --- Cek authentication dan role
+    if (!token && (pathname.startsWith("/dashboard") || pathname.startsWith("/simulation"))) {
         return NextResponse.redirect(new URL("/pages/login", req.url));
     }
 
-    // butuh admin untuk /dashboard
     if (pathname.startsWith("/dashboard") && token?.role !== "admin") {
         return NextResponse.redirect(new URL("/simulation", req.url));
     }
 
-    if (pathname.startsWith("/pages/login") && token) {
-        return NextResponse.redirect(new URL("/simulation", req.url));
-    }
-
+    // Kalau lolos, lanjut
     return NextResponse.next();
 }
 
-// Atur hanya path yang perlu aja, supaya /api, /webhooks, /gbl, assets, dll nggak kena
 export const config = {
-    matcher: [
-        "/dashboard",
-        "/dashboard/:path*",
-        "/simulation",
-        "/simulation/:path*",
-        "/pages/login",
-    ],
+    matcher: ["/dashboard/:path*", "/simulation/:path*"],
 };

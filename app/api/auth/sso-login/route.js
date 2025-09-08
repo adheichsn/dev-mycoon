@@ -1,73 +1,53 @@
-// app/api/auth/sso-login/route.js
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { db } from "@/lib/db";
-import { ensureGBLUser } from "@/lib/gblClient";
-
-function parseScore(v) {
-    if (v == null) return null;
-    const n = Number(String(v).trim().replace(",", "."));
-    return Number.isFinite(n) ? n : null;
-}
 
 export async function POST(req) {
     try {
-        const { searchParams, origin } = new URL(req.url);
-        const wantRedirect = searchParams.get("redirect") === "1";
-        const hasCallback = searchParams.has("callbackUrl");
-        const callbackUrl = hasCallback ? searchParams.get("callbackUrl") : null;
-
-        // konteks e-learning dari query
-        const eventTag = searchParams.get("event-tag") || null;
-        const elearnId = searchParams.get("elearning-id") || null;
-        const elearnType = searchParams.get("elearning-type") || null;
-        const score = parseScore(searchParams.get("score"));
-
         const body = await req.json();
-        const loginId = (body?.username ?? body?.email ?? body?.nik ?? "").toString().trim();
-        const password = (body?.password ?? "").toString();
+        const { username, password } = body;
 
-        if (!loginId) return Response.json({ message: "\"username\" is required (or send 'email' / 'nik')" }, { status: 400 });
-        if (!password) return Response.json({ message: "Password is required" }, { status: 400 });
-
-        // encrypt password ❗(JANGAN DIUBAH — harus sama dengan MDL)
+        // 🔐 Enkripsi password untuk SSO API eksternal
         const secretKey = process.env.SSO_SECRET_KEY;
         const iv = Buffer.alloc(16, 0);
         const cipher = crypto.createCipheriv('aes-256-cbc', secretKey, iv);
         let encrypted = cipher.update(password, 'utf8', 'hex');
         encrypted += cipher.final('hex');
 
-        // call API SSO eksternal
-        const apiBaseUrl = (process.env.SSO_API_BASE_URL || "").replace(/\/+$/, "");
-        const rawToken = (process.env.EXTERNAL_API_TOKEN || "").trim();
-        const authHeader = rawToken.toLowerCase().startsWith("bearer ") ? rawToken : `Bearer ${rawToken}`;
-
+        // 🌐 Request ke API eksternal
+        const apiBaseUrl = process.env.SSO_API_BASE_URL;
         const response = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", "Authorization": authHeader },
-            body: JSON.stringify({ username: loginId, password: encrypted }),
-            cache: "no-store",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${process.env.EXTERNAL_API_TOKEN}`,
+            },
+            body: JSON.stringify({ username, password: encrypted }),
         });
 
-        const rawText = await response.text();
-        let data; try { data = JSON.parse(rawText); } catch { data = null; }
+        const data = await response.json();
+
         if (!response.ok) {
-            console.error("SSO error detail:", { status: response.status, responseText: (rawText || "").slice(0, 800) });
-            return Response.json({ message: (data && (data.message || data.error)) || rawText || "SSO Login failed" }, { status: response.status });
+            return Response.json({ message: data.message || "SSO Login failed" }, { status: response.status });
         }
 
-        // mapping & sinkron user lokal
-        const extUser = (data && data.data) || {};
+        const extUser = data.data;
         const email = extUser.email;
         const name = extUser.name;
         const nik = extUser.nik || null;
+
+        // 👤 Gender Mapping
         let gender = extUser.gender || "";
         gender = gender === "MALE" ? "PRIA" : gender === "FEMALE" ? "WANITA" : "none";
 
+        // 📦 Sinkronisasi user ke DB lokal
         const [rows] = await db.query("SELECT * FROM users WHERE email = ? LIMIT 1", [email]);
+
         let user;
         if (rows.length > 0) {
             user = rows[0];
+
+            // 🔄 Sync gender jika berubah
             if (user.gender !== gender) {
                 await db.query("UPDATE users SET gender = ? WHERE id = ?", [gender, user.id]);
                 user.gender = gender;
@@ -80,68 +60,39 @@ export async function POST(req) {
             const [newRows] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
             user = newRows[0];
         }
+
+        // ✅ Unwrap MySQL RowDataPacket
         user = JSON.parse(JSON.stringify(user));
         const userId = user.id;
-        if (!userId) return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
 
-        // ✅ JIT provisioning ke GBL (fallback)
-        try {
-            await ensureGBLUser({
+        if (!userId) {
+            return Response.json({ message: "User ID not found after SSO login" }, { status: 500 });
+        }
+
+        // 🔐 Generate JWT token untuk NextAuth
+        const jwtToken = jwt.sign(
+            {
+                id: userId,
                 email: user.email,
                 name: user.name,
-                role: user.role || "user",
-                gender: user.gender || "none",
-                nik: user.nik || null,
-                meta: { origin: "JIT_SSO" }
-            });
-        } catch (e) {
-            console.warn("JIT ensureGBLUser failed:", e?.message || e);
-        }
-
-        // 🔐 token untuk next-auth (sertakan iss/aud & algorithm agar lolos verifySsoToken)
-        const alg = process.env.SSO_JWT_ALG || "HS256";
-        const iss = process.env.SSO_EXPECT_ISS || undefined;
-        const aud = process.env.SSO_EXPECT_AUD || undefined;
-        const jwtToken = jwt.sign(
-            { id: userId, email: user.email, name: user.name, role: user.role, iss, aud },
+                role: user.role,
+            },
             process.env.NEXTAUTH_SECRET,
-            { expiresIn: "3d", algorithm: alg }
+            { expiresIn: "3d" }
         );
 
-        // simpan event score kalau ada
-        try {
-            const externalRole = extUser?.role || null;
-            if (eventTag && score != null) {
-                await db.query(
-                    `INSERT INTO elearning_events
-              (user_id, event_tag, score, elearning_id, elearning_type, external_role, source, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, 'sso', NOW())`,
-                    [userId, String(eventTag).slice(0, 255), score, elearnId ?? null, elearnType ?? null, externalRole ?? null]
-                );
-            }
-        } catch (e) {
-            console.warn("Failed to insert elearning_events with score:", e?.message || e);
-        }
-
-        // redirect ke /sso bawa token + context (callbackUrl tetap dihormati)
-        if (wantRedirect || hasCallback) {
-            const qp = new URLSearchParams();
-            qp.set("token", jwtToken);
-            if (eventTag) qp.set("event-tag", eventTag);
-            if (elearnId) qp.set("elearning-id", elearnId);
-            if (elearnType) qp.set("elearning-type", elearnType);
-            if (callbackUrl) qp.set("callbackUrl", callbackUrl);
-
-            return new Response(null, {
-                status: 302,
-                headers: { Location: `${origin}/sso?${qp.toString()}`, "Cache-Control": "no-store" },
-            });
-        }
-
-        // mode JSON
+        // ✅ Kembalikan response ke frontend
         return Response.json({
             success: true,
-            data: { id: userId, email: user.email, name: user.name, role: user.role, nik: user.nik, gender: user.gender, token: jwtToken },
+            data: {
+                id: userId,
+                email: user.email,
+                name: user.name,
+                role: user.role,
+                nik: user.nik,
+                gender: user.gender,
+                token: jwtToken,
+            },
         });
     } catch (err) {
         console.error("SSO login error:", err);
