@@ -1,4 +1,3 @@
-// /app/api/auth/[...nextauth]/route.js
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
@@ -26,7 +25,6 @@ const credentialsLocal = CredentialsProvider({
         );
 
         if (rows.length === 0) throw new Error("User not found");
-
         const user = rows[0];
 
         if (user.is_sso) throw new Error("Akun SSO. Silakan login via SSO.");
@@ -71,7 +69,6 @@ const credentialsSSO = CredentialsProvider({
                 throw new Error("Invalid SSO token: " + e.message);
             }
         }
-        // optional dev fallback – nonaktifkan di production
         if (process.env.NODE_ENV !== "production" && credentials.email && credentials.nik) {
             return { id: credentials.nik, name: credentials.name, email: credentials.email, role: credentials.role || "user" };
         }
@@ -87,14 +84,14 @@ export const authOptions = {
     callbacks: {
         async jwt({ token, user }) {
             if (user?.accessToken) {
-                // dari SSO
+                // SSO
                 token.accessToken = user.accessToken;
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
             } else if (user) {
-                // dari login lokal
+                // Login lokal
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
@@ -121,14 +118,11 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture;
             session.user.division = token.division;
             session.user.witel = token.witel;
-            session.user.token = token.accessToken;
+            session.user.token = token.accessToken; // <-- akses token utk client (simulation)
             return session;
         },
 
-        // Paksa redirect selesai login ke /simulation
-        async redirect({ baseUrl }) {
-            return `${baseUrl}/simulation`;
-        },
+        // HAPUS redirect callback server — kita handle redirect di client setelah login.
     },
 
     pages: {

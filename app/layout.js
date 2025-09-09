@@ -1,6 +1,7 @@
 import "./globals.css";
 import Providers from "./providers";
 import { Nunito_Sans } from "next/font/google";
+import SessionTokenSync from "./SessionTokenSync";
 
 const nunitoSans = Nunito_Sans({
   subsets: ["latin"],
@@ -17,7 +18,10 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className={nunitoSans.variable}>
       <body className="font-sans antialiased">
-        <Providers>{children}</Providers>
+        <Providers>
+          <SessionTokenSync />
+          {children}
+        </Providers>
       </body>
     </html>
   );

@@ -15,6 +15,7 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
+import SearchUserInput from "./SearchUserInput";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -23,6 +24,7 @@ export default function UserManagementPage() {
     const [assignTarget, setAssignTarget] = useState(null);
     const [loading, setLoading] = useState(false);
     const [selectedProgressUser, setSelectedProgressUser] = useState(null);
+    const [searchTerm, setSearchTerm] = useState("");
     const [snackbar, setSnackbar] = useState({
         open: false,
         message: "",
@@ -121,20 +123,20 @@ export default function UserManagementPage() {
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },
-        { field: "job_position", headerName: "Job Position", flex: 1 },
+        // { field: "job_position", headerName: "Job Position", flex: 1 },
         { field: "division", headerName: "Division", flex: 1 },
         { field: "witel", headerName: "Witel", flex: 1 },
-        {
-            field: "trex",
-            headerName: "Trex",
-            flex: 1,
-            renderCell: (params) =>
-                params.value !== null && params.value !== undefined ? (
-                    <span>{params.value}</span>
-                ) : (
-                    <span className="text-gray-400 italic">N/A</span>
-                ),
-        },
+        // {
+        //     field: "trex",
+        //     headerName: "Trex",
+        //     flex: 1,
+        //     renderCell: (params) =>
+        //         params.value !== null && params.value !== undefined ? (
+        //             <span>{params.value}</span>
+        //         ) : (
+        //             <span className="text-gray-400 italic">N/A</span>
+        //         ),
+        // },
         {
             field: "badges",
             headerName: "Badges",
@@ -196,6 +198,15 @@ export default function UserManagementPage() {
     return (
         <div className="p-4">
             <h2 className="text-xl md:text-2xl font-semibold mb-4">User Management</h2>
+            <SearchUserInput
+                value={searchTerm}
+                onChange={setSearchTerm}
+                options={users.map((user) =>
+                    user.name || user.email || user.username
+                        ? `${user.name || ""} (${user.email || user.username})`
+                        : ""
+                )}
+            />
 
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
                 {loading ? (
@@ -208,25 +219,44 @@ export default function UserManagementPage() {
                         />
                     </div>
                 ) : (
-                    <div style={{ minWidth: "768px", height: 480 }}>
-                        <DataGrid
-                            rows={users}
-                            columns={columns}
-                            getRowId={(row) => row.id}
-                            pageSize={10}
-                            rowsPerPageOptions={[10, 25, 50]}
-                            disableSelectionOnClick
-                            sx={{
-                                fontFamily: "inherit",
-                                fontSize: 14,
-                                "& .MuiDataGrid-columnHeaders": {
-                                    backgroundColor: "#f8f9fa",
-                                },
-                                "& .MuiDataGrid-cell": {
-                                    lineHeight: "1.5rem",
-                                },
-                            }}
-                        />
+                    <div className="overflow-x-auto">
+                        <div style={{ minWidth: "1000px", height: "calc(100vh - 250px)" }}>
+                            <DataGrid
+                                rows={users.filter((user) => {
+                                    const term = searchTerm.toLowerCase();
+                                    return (
+                                        user.name?.toLowerCase().includes(term) ||
+                                        user.email?.toLowerCase().includes(term) ||
+                                        user.username?.toLowerCase().includes(term)
+                                    );
+                                })}
+                                columns={columns}
+                                getRowId={(row) => row.id}
+                                pageSize={10}
+                                rowsPerPageOptions={[10, 25, 50]}
+                                disableSelectionOnClick
+                                sx={{
+                                    fontFamily: "inherit",
+                                    fontSize: 15,
+                                    "& .MuiDataGrid-columnHeaders": {
+                                        backgroundColor: "#f8f9fa",
+                                        fontWeight: "bold",
+                                        fontSize: 15,
+                                        textTransform: "uppercase",
+                                    },
+                                    "& .MuiDataGrid-cell": {
+                                        lineHeight: "1.6rem",
+                                        py: 1.2,
+                                    },
+                                    "& .MuiDataGrid-row": {
+                                        maxHeight: "none !important",
+                                    },
+                                    "& .MuiDataGrid-virtualScroller": {
+                                        overflow: "auto !important",
+                                    },
+                                }}
+                            />
+                        </div>
                     </div>
                 )}
             </div>
