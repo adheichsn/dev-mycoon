@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
-// Mapping nama stage ke kolom skor
 const STAGE_COLUMN_MAP = {
     prospecting_and_profiling: "prospecting_and_profiling_score",
     rapport: "rapport_score",
@@ -16,28 +15,26 @@ export async function GET(req) {
         const timeRange = (searchParams.get("timeRange") || "all").toLowerCase(); // "day" | "week" | "month" | "all"
         const stageParam = (searchParams.get("stage") || "all").toLowerCase();    // "all" | keys of STAGE_COLUMN_MAP
 
-        // Tentukan kolom skor yang dipakai
         const isAllStage = stageParam === "all";
-        const scoreCol = isAllStage
-            ? "(p.prospecting_and_profiling_score + p.rapport_score + p.probing_score + p.solution_score + p.objection_and_closing_score)" // Menjumlahkan seluruh skor
+        // Skor untuk SATU game (row) — bukan agregasi semua permainan
+        const perRowScoreExpr = isAllStage
+            ? "(p.prospecting_and_profiling_score + p.rapport_score + p.probing_score + p.solution_score + p.objection_and_closing_score)"
             : STAGE_COLUMN_MAP[stageParam];
 
-        if (!isAllStage && !scoreCol) {
+        if (!isAllStage && !perRowScoreExpr) {
             return NextResponse.json(
                 { error: "Invalid stage. Gunakan salah satu: all, " + Object.keys(STAGE_COLUMN_MAP).join(", ") },
                 { status: 400 }
             );
         }
 
-        // Bangun WHERE clause dinamis
+        // Bangun WHERE dinamis
         const whereParts = [];
         const values = [];
 
-        // Filter waktu
         if (timeRange !== "all") {
             const now = new Date();
-            let fromDate = new Date(now); // clone
-
+            let fromDate = new Date(now);
             if (timeRange === "day") {
                 fromDate.setDate(fromDate.getDate() - 1);
             } else if (timeRange === "week") {
@@ -50,33 +47,43 @@ export async function GET(req) {
                     { status: 400 }
                 );
             }
-
-            // MySQL DATETIME format
             const mysqlFrom = fromDate.toISOString().slice(0, 19).replace("T", " ");
             whereParts.push("p.created_at >= ?");
             values.push(mysqlFrom);
         }
 
-        // Optional: hindari user dengan semua skor 0
-        whereParts.push(`(${scoreCol}) > 0`);
+        // Hindari semua skor 0
+        whereParts.push(`(${perRowScoreExpr}) > 0`);
 
         const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
 
-        // SELECT & GROUP BY
-        // - Agregasi SUM per user
-        // - MIN(start_time) buat info kapan pertama main (dan tie-breaker)
-        const selectScoreExpr = `SUM(${scoreCol}) AS totalScore`;
-
+        // --- LEADERBOARD PER-GAME (BEST RUN PER USER) ---
         const sql = `
+        WITH per_game AS (
+        SELECT
+          p.user_id,
+          u.name,
+          p.start_time,
+          ${perRowScoreExpr} AS gameScore
+        FROM players p
+        JOIN users u ON u.id = p.user_id
+        ${whereSql}
+      ),
+      best AS (
+        SELECT user_id, MAX(gameScore) AS bestScore
+        FROM per_game
+        GROUP BY user_id
+      )
       SELECT
-        p.user_id AS userId,
-        u.name,
-        MIN(p.start_time) AS firstPlayAt,
-        ${selectScoreExpr}
-      FROM players p
-      JOIN users u ON u.id = p.user_id
-      ${whereSql}
-      GROUP BY p.user_id, u.name
+        pg.user_id AS userId,
+        pg.name,
+        b.bestScore AS totalScore,
+        MIN(pg.start_time) AS firstPlayAt
+      FROM per_game pg
+      JOIN best b
+        ON b.user_id = pg.user_id
+       AND pg.gameScore = b.bestScore
+      GROUP BY pg.user_id, pg.name, b.bestScore
       ORDER BY totalScore DESC, firstPlayAt ASC
     `;
 
