@@ -1,4 +1,3 @@
-// /app/api/auth/sso-login/route.js
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
@@ -27,14 +26,22 @@ function encryptAes256CbcZeroIV(plain) {
 
 export async function POST(req) {
   try {
+    // =========[ INPUT PARSING ]=========
     const body = await req.json();
     const username = trimOrNull(body?.username);
+    const emailId  = trimOrNull(body?.email);
+    const nikId    = trimOrNull(body?.nik);
     const password = trimOrNull(body?.password);
-    if (!username || !password) {
-      return Response.json({ message: "Username dan password wajib diisi" }, { status: 400 });
+
+    // Password tetap wajib, dan minimal salah satu identifier
+    if (!(username || emailId || nikId) || !password) {
+      return Response.json(
+        { message: "Wajib isi password dan salah satu: username / email / NIK" },
+        { status: 400 }
+      );
     }
 
-    // Enkripsi utk SSO eksternal
+    // =========[ ENCRYPT PASSWORD ]=========
     let encrypted;
     try { encrypted = encryptAes256CbcZeroIV(password); }
     catch (e) { return Response.json({ message: "Konfigurasi enkripsi SSO tidak valid" }, { status: 500 }); }
@@ -45,7 +52,13 @@ export async function POST(req) {
       return Response.json({ message: "Konfigurasi SSO API tidak lengkap" }, { status: 500 });
     }
 
-    // Timeout panggilan SSO
+    // =========[ REQUEST KE SSO ]=========
+    // Kirim hanya satu identifier agar tidak ambigu. Prioritas: username > email > nik
+    const payload = { password: encrypted };
+    if (username)      payload.username = username;
+    else if (emailId)  payload.email = emailId;
+    else               payload.nik = nikId;
+
     const controller = new AbortController();
     const TIMEOUT_MS = 12000;
     const killer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -55,7 +68,7 @@ export async function POST(req) {
       ssoRes = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${bearer}` },
-        body: JSON.stringify({ username, password: encrypted }),
+        body: JSON.stringify(payload),
         cache: "no-store",
         signal: controller.signal,
       });
@@ -72,7 +85,7 @@ export async function POST(req) {
       return Response.json({ message: ssoJson?.message || "SSO Login failed" }, { status: ssoRes.status });
     }
 
-    // Data dari SSO
+    // =========[ DATA DARI SSO ]=========
     const ext = ssoJson?.data || {};
     const email = trimOrNull(ext.email);
     const nik   = trimOrNull(ext.nik);
@@ -83,7 +96,8 @@ export async function POST(req) {
       return Response.json({ message: "SSO tidak mengembalikan email maupun NIK" }, { status: 400 });
     }
 
-    // Sinkronisasi user ke DB (lookup by email OR nik)
+    // =========[ SINKRONISASI DB ]=========
+    // lookup by email OR nik
     const [rows] = await db.query(
       `SELECT * FROM users WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL) LIMIT 1`,
       [email, email, nik, nik]
@@ -105,7 +119,7 @@ export async function POST(req) {
     } else {
       await db.query(
         `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [name, email, "", "user", 1, gender, nik]
       );
       const [ref] = await db.query(
