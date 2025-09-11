@@ -1,17 +1,13 @@
+export const runtime = "nodejs";
+
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
 
-export const runtime = "nodejs";
-
 const DEBUG = (process.env.SSO_DEBUG || "").toString() === "1";
 
-/* ───────── helpers ───────── */
-const trimOrNull = (v) => {
-  if (v == null) return null;
-  const s = String(v).trim();
-  return s.length ? s : null;
-};
+/* ---------- helpers ---------- */
+const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
 const mapGender = (v) => {
   const g = String(v || "").toUpperCase();
   if (g === "MALE") return "PRIA";
@@ -19,123 +15,132 @@ const mapGender = (v) => {
   return "none";
 };
 
-/* ───────── AES util ───────── */
-function encryptPassword(plain) {
-  const keyStr = process.env.SSO_SECRET_KEY || "";
-  const key = Buffer.from(String(keyStr), "utf8");
+// Deteksi pesan timeout khas axios di sisi MDL
+function isAxiosTimeoutMsg(msg) {
+  return String(msg || "").toLowerCase().includes("timeout of 5000ms exceeded");
+}
+
+/* ---------- AES-256-CBC → hex, PKCS7, IV = ASCII '0' ×16 ---------- */
+function encryptHex(plain, keyStr) {
+  const key = Buffer.from(String(keyStr || ""), "utf8");
   if (key.length !== 32) {
-    throw new Error(
-      `SSO_SECRET_KEY harus 32 byte, sekarang ${key.length} byte`
-    );
+    throw new Error(`SSO_SECRET_KEY harus 32 byte, sekarang ${key.length}`);
   }
-
-  // ⚠️ IV = "0000000000000000" (16 karakter ASCII '0')
-  const iv = Buffer.from("0000000000000000", "utf8");
-
+  const iv = Buffer.from("0000000000000000", "utf8"); // ASCII '0' ×16
   const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
   return cipher.update(plain, "utf8", "hex") + cipher.final("hex");
 }
 
-/* ───────── SSO call ───────── */
-async function tryLoginSSO({ apiBaseUrl, bearer, username, password }) {
-  let hex;
-  try {
-    hex = encryptPassword(password);
-  } catch (err) {
-    return {
-      res: { ok: false, status: 500 },
-      json: { message: err.message },
-    };
-  }
-
-  if (DEBUG) {
-    console.log("[SSO][DEBUG] probe =", password, "=>", hex);
-  }
-
+/* ---------- panggil MDL (timeout 20s + retry 3x utk 502/503/504 + axios timeout) ---------- */
+async function callMDLOnce({ apiBaseUrl, bearer, username, passHex }) {
   const controller = new AbortController();
-  const TIMEOUT_MS = 12000;
-  const killer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
-  let res, json;
+  const killer = setTimeout(() => controller.abort(), 20000);
   try {
-    res = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
+    const res = await fetch(`${apiBaseUrl}/v1/external/login-sso`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${bearer}`,
       },
-      body: JSON.stringify({ username, password: hex }),
+      body: JSON.stringify({ username, password: passHex }),
       cache: "no-store",
       signal: controller.signal,
     });
-    json = await res.json().catch(() => ({}));
+    const json = await res.json().catch(() => ({}));
+    if (DEBUG) console.log("[SSO] MDL status:", res.status, "msg:", json?.message);
+    return { res, json };
   } catch (e) {
-    json = {
-      message: e?.name === "AbortError" ? "SSO timeout" : "SSO network error",
+    return {
+      res: { ok: false, status: e?.name === "AbortError" ? 504 : 502 },
+      json: { message: e?.name === "AbortError" ? "SSO timeout" : "SSO network error" },
     };
-    res = { ok: false, status: e?.name === "AbortError" ? 504 : 502 };
   } finally {
     clearTimeout(killer);
   }
-
-  return { res, json };
 }
 
-/* ───────── Handler ───────── */
+async function callMDLWithRetry(args, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    last = await callMDLOnce(args);
+    const msg = last?.json?.message || "";
+    const retriable = isAxiosTimeoutMsg(msg) || [502, 503, 504].includes(last?.res?.status);
+    if (last.res?.ok || !retriable) return last;
+    await new Promise((r) => setTimeout(r, 800 * (i + 1))); // backoff 0.8s,1.6s,2.4s
+  }
+  return last;
+}
+
+/* ---------- handler ---------- */
 export async function POST(req) {
   try {
     const body = await req.json();
 
-    const userIn = trimOrNull(body?.username);
+    const userIn  = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
-    const nikIn = trimOrNull(body?.nik);
-
+    const nikIn   = trimOrNull(body?.nik);
+    // password TIDAK di-trim
     const password = body?.password != null ? String(body.password) : null;
-    const identifier = userIn || emailIn || nikIn || null;
 
+    const identifier = userIn || emailIn || nikIn || null;
     if (!identifier || !password) {
       return Response.json(
-        {
-          message:
-            "Wajib isi password dan salah satu: username / email / NIK",
-        },
+        { message: "Wajib isi password dan salah satu: username / email / NIK" },
         { status: 400 }
       );
     }
 
     const apiBaseUrl = process.env.SSO_API_BASE_URL;
-    const bearer = process.env.EXTERNAL_API_TOKEN;
-    if (!apiBaseUrl || !bearer) {
-      return Response.json(
-        { message: "Konfigurasi SSO API tidak lengkap" },
-        { status: 500 }
-      );
+    const bearer     = process.env.EXTERNAL_API_TOKEN;
+    const ssoKey     = process.env.SSO_SECRET_KEY;
+    if (!apiBaseUrl || !bearer || !ssoKey) {
+      return Response.json({ message: "Konfigurasi SSO API tidak lengkap" }, { status: 500 });
     }
 
-    const attempt = await tryLoginSSO({
+    if (DEBUG) {
+      const kb = Buffer.from(String(ssoKey), "utf8");
+      const masked = (bearer || "").replace(/^(.{8}).+(.{6})$/, "$1…$2");
+      console.log("[SSO][KEY] len =", kb.length);
+      console.log("[SSO][KEY] hex =", kb.toString("hex"));
+      console.log("[SSO] token(mask) =", masked);
+      console.log("[SSO][DEBUG] probe='fikrimsMDL*135' =>", encryptHex("fikrimsMDL*135", ssoKey));
+    }
+
+    let passHex;
+    try {
+      passHex = encryptHex(password, ssoKey);
+    } catch (e) {
+      return Response.json({ message: e?.message || "Encrypt error" }, { status: 400 });
+    }
+    if (DEBUG) console.log("[SSO][DEBUG] ident =", identifier, " | passHex =", passHex);
+
+    const { res, json } = await callMDLWithRetry({
       apiBaseUrl,
       bearer,
       username: identifier,
-      password,
+      passHex,
     });
-    if (!attempt?.res?.ok) {
-      return Response.json(
-        { message: attempt?.json?.message || "SSO Login failed" },
-        { status: attempt?.res?.status || 400 }
-      );
+
+    if (!res.ok) {
+      // NEW: jika pesan dari MDL mengandung 'timeout of 5000ms exceeded', treat as 503 + pesan ramah
+      const msg = json?.message || "";
+      const friendly = isAxiosTimeoutMsg(msg)
+        ? "Layanan SSO MDL sedang lambat/tidak tersedia. Coba lagi beberapa saat."
+        : (msg || "SSO Login failed");
+      const effectiveStatus = isAxiosTimeoutMsg(msg) ? 503 : res.status;
+
+      return Response.json({ message: friendly }, { status: effectiveStatus });
     }
 
-    const ext = attempt.json?.data || {};
-    const email = trimOrNull(ext.email);
-    const nik = trimOrNull(ext.nik);
-    const name = trimOrNull(ext.name) || "";
+    // ----- sinkron user lokal -----
+    const ext = json?.data || {};
+    const email  = trimOrNull(ext.email);
+    const nik    = trimOrNull(ext.nik);
+    const name   = trimOrNull(ext.name) || "";
     const gender = mapGender(ext.gender);
 
     if (!email && !nik) {
-      return Response.json(
-        { message: "SSO tidak mengembalikan email maupun NIK" },
-        { status: 400 }
-      );
+      return Response.json({ message: "SSO tidak mengembalikan email maupun NIK" }, { status: 400 });
     }
 
     const [rows] = await db.query(
@@ -148,30 +153,14 @@ export async function POST(req) {
     let user;
     if (rows.length) {
       user = rows[0];
-      const updates = [],
-        params = [];
-      if (user.gender !== gender) {
-        updates.push("gender = ?");
-        params.push(gender);
-      }
-      if (!user.nik && nik) {
-        updates.push("nik = ?");
-        params.push(nik);
-      }
-      if (!user.email && email) {
-        updates.push("email = ?");
-        params.push(email);
-      }
+      const updates = [], params = [];
+      if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+      if (!user.nik && nik)       { updates.push("nik = ?");    params.push(nik); }
+      if (!user.email && email)   { updates.push("email = ?");  params.push(email); }
       if (updates.length) {
         params.push(user.id);
-        await db.query(
-          `UPDATE users SET ${updates.join(", ")} WHERE id = ?`,
-          params
-        );
-        const [ref] = await db.query(
-          `SELECT * FROM users WHERE id = ?`,
-          [user.id]
-        );
+        await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
+        const [ref] = await db.query(`SELECT * FROM users WHERE id = ?`, [user.id]);
         user = ref[0];
       }
     } else {
@@ -189,29 +178,13 @@ export async function POST(req) {
       user = ref[0];
     }
 
-    const clean = JSON.parse(JSON.stringify(user));
-    if (!clean?.id) {
-      return Response.json(
-        { message: "User ID tidak ditemukan setelah SSO" },
-        { status: 500 }
-      );
-    }
-
     const jwtSecret = process.env.NEXTAUTH_SECRET;
     if (!jwtSecret) {
-      return Response.json(
-        { message: "NEXTAUTH_SECRET belum diset" },
-        { status: 500 }
-      );
+      return Response.json({ message: "NEXTAUTH_SECRET belum diset" }, { status: 500 });
     }
 
     const token = jwt.sign(
-      {
-        id: clean.id,
-        email: clean.email || null,
-        name: clean.name || null,
-        role: clean.role || "user",
-      },
+      { id: user.id, email: user.email || null, name: user.name || null, role: user.role || "user" },
       jwtSecret,
       { expiresIn: "3d" }
     );
@@ -219,20 +192,17 @@ export async function POST(req) {
     return Response.json({
       success: true,
       data: {
-        id: clean.id,
-        email: clean.email || null,
-        name: clean.name || null,
-        role: clean.role || "user",
-        nik: clean.nik || null,
-        gender: clean.gender || "none",
+        id: user.id,
+        email: user.email || null,
+        name: user.name || null,
+        role: user.role || "user",
+        nik: user.nik || null,
+        gender: user.gender || "none",
         token,
       },
     });
   } catch (err) {
     console.error("SSO login error:", err);
-    return Response.json(
-      { message: "Internal Server Error during SSO" },
-      { status: 500 }
-    );
+    return Response.json({ message: "Internal Server Error during SSO" }, { status: 500 });
   }
 }

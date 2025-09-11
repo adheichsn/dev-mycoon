@@ -32,12 +32,17 @@ export default function LoginForm() {
         return null;
     };
 
+    const looksLikeEmail = (s) => /\S+@\S+\.\S+/.test(String(s || ""));
+    const looksLikeNik = (s) => /^[0-9]+$/.test(String(s || ""));
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (loading) return;
         setLoading(true);
 
-        if (!username || !password) {
-            setMessage("Username dan password wajib diisi");
+        const userIn = String(username || "").trim();
+        if (!userIn || !password) {
+            setMessage("Username/NIK/Email dan password wajib diisi");
             setType("error");
             setOpen(true);
             setLoading(false);
@@ -46,18 +51,38 @@ export default function LoginForm() {
 
         try {
             if (mode === "sso") {
+                // siapkan payload identifier yang benar
+                const payload = { password };
+                if (looksLikeEmail(userIn)) payload.email = userIn;
+                else if (looksLikeNik(userIn)) payload.nik = userIn;
+                else payload.username = userIn;
+
+                // fetch dengan timeout 20s
+                const controller = new AbortController();
+                const killer = setTimeout(() => controller.abort(), 20000);
+
                 const res = await fetch("/api/auth/sso-login", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ username: String(username).trim(), password }),
+                    body: JSON.stringify(payload),
+                    signal: controller.signal,
                 });
-                const data = await res.json();
+
+                clearTimeout(killer);
+
+                const data = await res.json().catch(() => ({}));
                 if (!res.ok) {
-                    setMessage(data?.message || "Login SSO gagal");
+                    const msg =
+                        data?.message ||
+                        (res.status >= 500
+                            ? "Layanan SSO sedang lambat/tidak tersedia. Coba lagi."
+                            : "Login SSO gagal");
+                    setMessage(msg);
                     setType("error");
                     setOpen(true);
                     return;
                 }
+
                 const { token, email, name, nik, role = "user" } = data?.data || {};
                 if (!token) {
                     setMessage("Login SSO sukses tapi token tidak ada");
@@ -65,6 +90,7 @@ export default function LoginForm() {
                     setOpen(true);
                     return;
                 }
+
                 await signIn("sso", {
                     token,
                     email,
@@ -77,9 +103,9 @@ export default function LoginForm() {
                 return;
             }
 
-            // mode "email" (lokal)
+            // mode "email" (login lokal via NextAuth)
             const res = await signIn("credentials", {
-                email: String(username).trim(), // bisa email/NIK (dibaca di NextAuth)
+                email: userIn, // bisa email/NIK (dicek di NextAuth)
                 password,
                 redirect: true,
                 callbackUrl: "/simulation",
@@ -92,7 +118,12 @@ export default function LoginForm() {
                 return;
             }
         } catch (err) {
-            setMessage("Gagal login: " + (err?.message || "unknown"));
+            const isAbort = err?.name === "AbortError";
+            setMessage(
+                isAbort
+                    ? "Permintaan kedaluwarsa (timeout). Coba lagi sebentar."
+                    : "Gagal login: " + (err?.message || "unknown")
+            );
             setType("error");
             setOpen(true);
         } finally {
@@ -124,7 +155,9 @@ export default function LoginForm() {
                         </Link>
                     </div>
 
-                    <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">Selamat Datang!</h2>
+                    <h2 className="text-2xl font-semibold text-gray-800 text-center mb-2">
+                        Selamat Datang!
+                    </h2>
                     <p className="text-sm text-gray-500 text-center mb-6">
                         Akses myCoon untuk meningkatkan skill consultative selling
                     </p>
@@ -133,15 +166,19 @@ export default function LoginForm() {
                     <div className="flex justify-center gap-2 mb-3">
                         <button
                             type="button"
-                            className={`px-4 py-1 rounded ${mode === "sso" ? "bg-red-600 text-white" : "bg-gray-200"}`}
+                            className={`px-4 py-1 rounded ${mode === "sso" ? "bg-red-600 text-white" : "bg-gray-200"
+                                }`}
                             onClick={() => setMode("sso")}
+                            disabled={loading}
                         >
                             Telkom / myDigiLearn
                         </button>
                         <button
                             type="button"
-                            className={`px-4 py-1 rounded ${mode === "email" ? "bg-red-600 text-white" : "bg-gray-200"}`}
+                            className={`px-4 py-1 rounded ${mode === "email" ? "bg-red-600 text-white" : "bg-gray-200"
+                                }`}
                             onClick={() => setMode("email")}
+                            disabled={loading}
                         >
                             Akun GBL
                         </button>
@@ -156,6 +193,7 @@ export default function LoginForm() {
                         fullWidth
                         margin="normal"
                         placeholder={mode === "sso" ? "Masukkan NIK/Email Telkom" : "Masukkan Email GBL"}
+                        disabled={loading}
                     />
 
                     <TextField
@@ -169,10 +207,11 @@ export default function LoginForm() {
                         placeholder="Kata Sandi"
                         autoComplete="current-password"
                         name="password"
+                        disabled={loading}
                         InputProps={{
                             endAdornment: (
                                 <InputAdornment position="end">
-                                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
+                                    <IconButton onClick={() => setShowPassword(!showPassword)} edge="end" disabled={loading}>
                                         {showPassword ? <Visibility /> : <VisibilityOff />}
                                     </IconButton>
                                 </InputAdornment>
@@ -193,19 +232,16 @@ export default function LoginForm() {
                     <button
                         type="submit"
                         disabled={loading}
-                        className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold flex items-center justify-center"
+                        className="w-full bg-red-600 text-white py-2 rounded hover:bg-red-700 transition duration-200 font-semibold flex items-center justify-center disabled:opacity-70"
                     >
                         {loading ? "Memproses..." : "Masuk"}
                     </button>
 
-                    {/* —— CATATAN SPESIFIK SSO —— */}
                     {mode === "sso" && (
                         <p className="text-sm text-center text-gray-500 mt-6">
                             Bila tidak mempunyai akun harap hubungi tim myDigiLearn.
                         </p>
                     )}
-
-                    {/* Di mode email: TIDAK ada apa-apa (tidak menampilkan "Buat Akun") */}
 
                     <p className="text-xs text-center text-gray-400 mt-8">
                         © 2025 smarteye.id x marshall. All Rights Reserved.
