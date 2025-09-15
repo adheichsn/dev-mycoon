@@ -22,6 +22,7 @@ import FeedbackIcon from "@mui/icons-material/Feedback";
 import LeaderboardIcon from "@mui/icons-material/Leaderboard";
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
 import LogoutIcon from "@mui/icons-material/Logout";
+import ScoreboardIcon from "@mui/icons-material/Scoreboard";
 import { signOut } from "next-auth/react";
 
 const drawerWidth = 240;
@@ -32,6 +33,7 @@ const menu = [
     { label: "Badges", href: "/dashboard/badges", icon: <EmojiEventsIcon /> },
     { label: "Feedback", href: "/dashboard/feedback", icon: <FeedbackIcon /> },
     { label: "Leaderboard", href: "/dashboard/leaderboard", icon: <LeaderboardIcon /> },
+    { label: "Scores", href: "/dashboard/scores", icon: <ScoreboardIcon /> },
     { label: "Profile", href: "/profile", icon: <AccountCircleIcon /> },
 ];
 
