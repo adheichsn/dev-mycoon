@@ -5,7 +5,7 @@ const { db } = require("../lib/db");
 async function initializeDatabase() {
     const connection = await db.getConnection();
     try {
-        // 1. Create 'divisions' table
+        // 1. divisions
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS divisions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -13,7 +13,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 2. Create 'witels' table with UNIQUE(name, division_id)
+        // 2. witels
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS witels (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -24,7 +24,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 3. Create 'users' table
+        // 3. users
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS users (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -40,7 +40,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // === user_scores ===
+        // === user_scores (opsional histori; tanpa elearning_type) ===
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS user_scores (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -50,11 +50,11 @@ async function initializeDatabase() {
         score INT NOT NULL,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-        UNIQUE(user_id, event_tag, elearning_id)  -- hindari duplikasi
+        UNIQUE(user_id, event_tag, elearning_id)
       )
     `);
 
-        // 4. Seed initial divisions and witels
+        // 4. seed divisions & witels
         const divisionsData = [
             { name: 'Divisi Telkom Regional 1' },
             { name: 'Divisi Telkom Regional 2' },
@@ -62,7 +62,6 @@ async function initializeDatabase() {
             { name: 'Divisi Telkom Regional 4' },
             { name: 'Divisi Telkom Regional 5' }
         ];
-
         const witelsData = {
             'Divisi Telkom Regional 1': ['WITEL ACEH', 'WITEL SUMUT', 'WITEL RIAU', 'WITEL SUMBAR JAMBI', 'WITEL SUMBAGSEL', 'WITEL LAMPUNG BENGKULU'],
             'Divisi Telkom Regional 2': ['WITEL BANTEN', 'WITEL JAKARTA INNER', 'WITEL JAKARTA CENTRUM', 'WITEL JAKARTA OUTER', 'WITEL PRIANGAN BARAT', 'WITEL BEKASI KARAWANGAN', 'WITEL BANDUNG', 'WITEL PRIANGAN TIMUR'],
@@ -73,9 +72,8 @@ async function initializeDatabase() {
 
         for (const division of divisionsData) {
             await connection.execute(`
-        INSERT INTO divisions (name)
-        VALUES (?)
-        ON DUPLICATE KEY UPDATE name=name
+        INSERT INTO divisions (name) VALUES (?)
+        ON DUPLICATE KEY UPDATE name = name
       `, [division.name]);
 
             const [divisionRows] = await connection.execute(`
@@ -87,27 +85,23 @@ async function initializeDatabase() {
                 const [existing] = await connection.execute(`
           SELECT 1 FROM witels WHERE name = ? AND division_id = ?
         `, [witel, divisionId]);
-
                 if (existing.length === 0) {
                     await connection.execute(`
-            INSERT INTO witels (name, division_id)
-            VALUES (?, ?)
+            INSERT INTO witels (name, division_id) VALUES (?, ?)
           `, [witel, divisionId]);
                 }
             }
         }
 
-        // 5. Add optional columns to users table if not exist
+        // 5. optional columns di users
         const [columns] = await connection.query("SHOW COLUMNS FROM users");
         const columnNames = columns.map(col => col.Field);
-
         const addColumn = async (name, type) => {
             if (!columnNames.includes(name)) {
                 await connection.query(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
                 console.log(`✅ Kolom '${name}' ditambahkan ke tabel users.`);
             }
         };
-
         await addColumn("username", "VARCHAR(100)");
         await addColumn("gender", "VARCHAR(20) DEFAULT 'none'");
         await addColumn("location", "VARCHAR(100)");
@@ -119,7 +113,7 @@ async function initializeDatabase() {
         await addColumn("profile_picture", "VARCHAR(255)");
         await addColumn("is_sso", "TINYINT(1) DEFAULT 0");
 
-        // 6. Create 'feedback' table
+        // 6. feedback
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS feedback (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -131,7 +125,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 7. Create 'badges' table
+        // 7. badges
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS badges (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -141,7 +135,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 8. Create 'user_badges' table
+        // 8. user_badges
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS user_badges (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -153,11 +147,8 @@ async function initializeDatabase() {
       )
     `);
 
-        // 9. Create default admin user if none exists
-        const [adminRows] = await connection.execute(
-            `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
-        );
-
+        // 9. admin default
+        const [adminRows] = await connection.execute(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`);
         if (adminRows.length === 0) {
             const hashedPassword = await bcrypt.hash("admin123", 10);
             await connection.execute(`
@@ -167,8 +158,8 @@ async function initializeDatabase() {
             console.log("✅ Akun admin default berhasil dibuat.");
         }
 
-        // 10. Seed default badges if empty
-        const [badgeRows] = await connection.query("SELECT COUNT(*) as count FROM badges");
+        // 10. seed badges
+        const [badgeRows] = await connection.query("SELECT COUNT(*) AS count FROM badges");
         if (badgeRows[0].count === 0) {
             await connection.query(`
         INSERT INTO badges (label, description, image_url)
@@ -181,7 +172,7 @@ async function initializeDatabase() {
             console.log("✅ Data awal badges ditambahkan.");
         }
 
-        // 11. Create 'players' table
+        // 11. players
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS players (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -199,7 +190,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 12. Create 'player_journals' table
+        // 12. player_journals
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS player_journals (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -211,7 +202,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 13. Create 'scenes' table
+        // 13. scenes
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS scenes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -224,7 +215,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 14. Create 'dialogues' table
+        // 14. dialogues
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS dialogues (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -235,7 +226,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 15. Create 'decisions' table
+        // 15. decisions
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS decisions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -245,7 +236,7 @@ async function initializeDatabase() {
       )
     `);
 
-        // 16. Create 'decision_options' table
+        // 16. decision_options
         await connection.execute(`
       CREATE TABLE IF NOT EXISTS decision_options (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -257,37 +248,29 @@ async function initializeDatabase() {
       )
     `);
 
-        // 17. Tambahkan kolom JSON opsional untuk menyimpan full skenario mentah (players)
+        // 17. scenario_json di players
         const [sceneCols] = await connection.query("SHOW COLUMNS FROM players");
         const sceneColNames = sceneCols.map(col => col.Field);
         if (!sceneColNames.includes("scenario_json")) {
-            await connection.execute(`
-        ALTER TABLE players ADD COLUMN scenario_json JSON
-      `);
+            await connection.execute(`ALTER TABLE players ADD COLUMN scenario_json JSON`);
             console.log("✅ Kolom 'scenario_json' ditambahkan ke tabel players.");
         }
 
-        // === 18. Tambahan kolom seamless meta & ringkasan progres di players (idempotent) ===
+        // 18. seamless meta + ringkasan progres di players
         const [playerCols2] = await connection.query("SHOW COLUMNS FROM players");
         const playerColNames2 = playerCols2.map(col => col.Field);
-
         const addPlayerCol = async (name, type) => {
             if (!playerColNames2.includes(name)) {
                 await connection.query(`ALTER TABLE players ADD COLUMN ${name} ${type}`);
                 console.log(`✅ Kolom '${name}' ditambahkan ke tabel players.`);
             }
         };
-
-        // meta dari MDL (opsional/dinamis)
         await addPlayerCol("event_tag", "VARCHAR(255) NULL");
         await addPlayerCol("elearning_id", "VARCHAR(64) NULL");
         await addPlayerCol("elearning_type", "VARCHAR(64) NULL");
-
-        // ringkasan progres terakhir
         await addPlayerCol("last_stage", "VARCHAR(255) NULL");
         await addPlayerCol("last_score", "INT NULL");
 
-        // last_update dengan ON UPDATE CURRENT_TIMESTAMP
         if (!playerColNames2.includes("last_update")) {
             await connection.query(`
         ALTER TABLE players
@@ -300,22 +283,15 @@ async function initializeDatabase() {
           ALTER TABLE players
           MODIFY COLUMN last_update TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
         `);
-                console.log("✅ Kolom 'last_update' players dipastikan ON UPDATE CURRENT_TIMESTAMP.");
             } catch (_) { }
         }
 
-        // === 19. Index untuk query cepat dashboard (gunakan ALTER TABLE ... ADD INDEX IF NOT EXISTS) ===
-        await connection.query(`
-      ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_user_event (user_id, event_tag)
-    `);
-        await connection.query(`
-      ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_last_update (last_update)
-    `);
+        // 19. index untuk dashboard
+        await connection.query(`ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_user_event (user_id, event_tag)`);
+        await connection.query(`ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_last_update (last_update)`);
         console.log("✅ Index untuk players dibuat/dipastikan ada.");
 
         console.log("✅ Inisialisasi database selesai.");
-
-        // Exit process successfully after init finishes
         process.exit(0);
     } catch (error) {
         console.error("❌ Gagal inisialisasi database:", error);
