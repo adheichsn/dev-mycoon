@@ -286,10 +286,31 @@ async function initializeDatabase() {
             } catch (_) { }
         }
 
-        // 19. index untuk dashboard
-        await connection.query(`ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_user_event (user_id, event_tag)`);
-        await connection.query(`ALTER TABLE players ADD INDEX IF NOT EXISTS idx_players_last_update (last_update)`);
-        console.log("✅ Index untuk players dibuat/dipastikan ada.");
+        // 19. Index untuk dashboard
+        // Mengecek dan menambah index jika belum ada
+        const [existingIndex] = await connection.query(`
+          SHOW INDEX FROM players WHERE Key_name = 'idx_players_user_event'
+        `);
+        if (existingIndex.length === 0) {
+            await connection.query(`
+              ALTER TABLE players ADD INDEX idx_players_user_event (user_id, event_tag)
+            `);
+            console.log("✅ Index 'idx_players_user_event' ditambahkan.");
+        } else {
+            console.log("⚠️ Index 'idx_players_user_event' sudah ada.");
+        }
+
+        const [existingIndex2] = await connection.query(`
+          SHOW INDEX FROM players WHERE Key_name = 'idx_players_last_update'
+        `);
+        if (existingIndex2.length === 0) {
+            await connection.query(`
+              ALTER TABLE players ADD INDEX idx_players_last_update (last_update)
+            `);
+            console.log("✅ Index 'idx_players_last_update' ditambahkan.");
+        } else {
+            console.log("⚠️ Index 'idx_players_last_update' sudah ada.");
+        }
 
         console.log("✅ Inisialisasi database selesai.");
         process.exit(0);

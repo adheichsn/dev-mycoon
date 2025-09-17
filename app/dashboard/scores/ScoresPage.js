@@ -1,4 +1,4 @@
-"use client";
+"use client"
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -19,17 +19,16 @@ const qs = (o) =>
         .join("&");
 
 export default function ScoresPage() {
-    // filters / state
     const [q, setQ] = useState("");
     const [userId, setUserId] = useState("");
     const [eventTag, setEventTag] = useState("");
-    const [page, setPage] = useState(0);          // DataGrid 0-based
+    const [page, setPage] = useState(0);
     const [pageSize, setPageSize] = useState(20);
     const [rows, setRows] = useState([]);
     const [rowCount, setRowCount] = useState(0);
     const [loading, setLoading] = useState(true);
 
-    // fetch
+    // fetch data
     useEffect(() => {
         const controller = new AbortController();
         const load = async () => {
@@ -39,7 +38,7 @@ export default function ScoresPage() {
                     q,
                     userId,
                     eventTag,
-                    page: page + 1,       // API 1-based
+                    page: page + 1,  // API is 1-based
                     pageSize
                 })}`;
                 const res = await fetch(url, { cache: "no-store", signal: controller.signal });
@@ -65,138 +64,45 @@ export default function ScoresPage() {
         return () => controller.abort();
     }, [q, userId, eventTag, page, pageSize]);
 
-    const columns = useMemo(
-        () => [
-            {
-                field: "user",
-                headerName: "User",
-                flex: 1.2,
-                minWidth: 220,
-                sortable: false,
-                renderCell: (p) => (
-                    <Box>
-                        <Typography fontWeight={600}>{p.row.userName || `User #${p.row.userId}`}</Typography>
-                        <Typography variant="body2" color="text.secondary">
-                            {p.row.userEmail}
-                        </Typography>
-                    </Box>
-                ),
-            },
-            { field: "eventTag", headerName: "Event Tag", flex: 0.9, minWidth: 160, sortable: false },
-            {
-                field: "elearning",
-                headerName: "Elearning",
-                flex: 1,
-                minWidth: 200,
-                sortable: false,
-                renderCell: (p) => (
-                    <Box>
-                        <Typography>{p.row.elearningType || "-"}</Typography>
-                        <Typography variant="body2" color="text.secondary">ID: {p.row.elearningId}</Typography>
-                    </Box>
-                ),
-            },
-            {
-                field: "lastScore",
-                headerName: "Last",
-                type: "number",
-                width: 90,
-                align: "right",
-                headerAlign: "right",
-                sortable: false,
-                valueGetter: ({ value }) => (value == null ? null : Number(value)),
-            },
-            {
-                field: "attempts",
-                headerName: "Att",
-                type: "number",
-                width: 80,
-                align: "right",
-                headerAlign: "right",
-                sortable: false,
-            },
-            {
-                field: "avgScore",
-                headerName: "Avg",
-                type: "number",
-                width: 90,
-                align: "right",
-                headerAlign: "right",
-                sortable: false,
-            },
-            {
-                field: "minScore",
-                headerName: "Min",
-                type: "number",
-                width: 90,
-                align: "right",
-                headerAlign: "right",
-                sortable: false,
-            },
-            {
-                field: "maxScore",
-                headerName: "Max",
-                type: "number",
-                width: 90,
-                align: "right",
-                headerAlign: "right",
-                sortable: false,
-            },
-            {
-                field: "lastTimestamp",
-                headerName: "Updated",
-                flex: 0.9,
-                minWidth: 170,
-                sortable: false,
-                valueFormatter: ({ value }) => (value ? new Date(value).toLocaleString() : "-"),
-            },
-            {
-                field: "actions",
-                headerName: "",
-                width: 64,
-                sortable: false,
-                filterable: false,
-                renderCell: (p) => (
-                    <Tooltip title="Raw JSON detail">
-                        <IconButton
-                            size="small"
-                            href={`/api/scores/${encodeURIComponent(p.row.userId)}?eventTag=${encodeURIComponent(
-                                p.row.eventTag
-                            )}&elearningId=${encodeURIComponent(p.row.elearningId)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                        >
-                            <OpenInNewIcon fontSize="small" />
-                        </IconButton>
-                    </Tooltip>
-                ),
-            },
-        ],
-        []
-    );
+    const columns = useMemo(() => [
+        { field: "user", headerName: "User", flex: 1.2, minWidth: 220, renderCell: (p) => (
+            <Box>
+                <Typography fontWeight={600}>{p.row.userName || `User #${p.row.userId}`}</Typography>
+                <Typography variant="body2" color="text.secondary">{p.row.userEmail}</Typography>
+            </Box>
+        )},
+        { field: "eventTag", headerName: "Event Tag", flex: 0.9, minWidth: 160 },
+        { field: "lastScore", headerName: "Last", type: "number", width: 90, align: "right", headerAlign: "right" },
+        { field: "attempts", headerName: "Att", type: "number", width: 80, align: "right", headerAlign: "right" },
+        { field: "avgScore", headerName: "Avg", type: "number", width: 90, align: "right", headerAlign: "right" },
+        { field: "minScore", headerName: "Min", type: "number", width: 90, align: "right", headerAlign: "right" },
+        { field: "maxScore", headerName: "Max", type: "number", width: 90, align: "right", headerAlign: "right" },
+        { field: "lastTimestamp", headerName: "Updated", flex: 0.9, minWidth: 170, valueFormatter: ({ value }) => value ? new Date(value).toLocaleString() : "-" },
+        { field: "actions", headerName: "", width: 64, renderCell: (p) => (
+            <Tooltip title="Raw JSON detail">
+                <IconButton
+                    size="small"
+                    href={`/api/scores/${encodeURIComponent(p.row.userId)}?eventTag=${encodeURIComponent(p.row.eventTag)}&elearningId=${encodeURIComponent(p.row.elearningId)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                >
+                    <OpenInNewIcon fontSize="small" />
+                </IconButton>
+            </Tooltip>
+        )}
+    ], []);
 
     const exportCsv = () => {
         const header = [
-            "User ID", "Name", "Email",
-            "Event Tag", "Elearning ID", "Elearning Type",
-            "Last Score", "Attempts", "Avg", "Min", "Max", "Last Timestamp",
+            "User ID", "Name", "Email", "Event Tag", "Elearning ID", "Elearning Type",
+            "Last Score", "Attempts", "Avg", "Min", "Max", "Last Timestamp"
         ];
         const lines = [
             header.join(","),
             ...rows.map((r) =>
                 [
-                    r.userId,
-                    csv(r.userName),
-                    csv(r.userEmail),
-                    csv(r.eventTag),
-                    csv(r.elearningId),
-                    csv(r.elearningType || ""),
-                    num(r.lastScore),
-                    num(r.attempts),
-                    num(r.avgScore),
-                    num(r.minScore),
-                    num(r.maxScore),
-                    csv(r.lastTimestamp || ""),
+                    r.userId, r.userName, r.userEmail, r.eventTag, r.elearningId,
+                    r.elearningType || "", r.lastScore, r.attempts, r.avgScore, r.minScore, r.maxScore, r.lastTimestamp
                 ].join(",")
             ),
         ];
@@ -209,12 +115,8 @@ export default function ScoresPage() {
     };
 
     const resetFilters = () => {
-        setQ(""); setUserId(""); setEventTag("");
-        setPage(0);
-        setPageSize(20);
+        setQ(""); setUserId(""); setEventTag(""); setPage(0); setPageSize(20);
     };
-
-    const rowHeight = 64;
 
     return (
         <Box p={2} component={Paper} elevation={0}>
@@ -279,17 +181,8 @@ export default function ScoresPage() {
                     disableColumnFilter
                     disableColumnMenu
                     sortingMode="client"
-                    getRowHeight={() => rowHeight}
                 />
             </div>
         </Box>
     );
 }
-
-/* ---------- helpers ---------- */
-function csv(v) {
-    if (v == null) return "";
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-function num(v) { return v == null ? "" : String(Number(v)); }

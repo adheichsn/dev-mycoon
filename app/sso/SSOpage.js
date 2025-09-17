@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
+import CircularProgress from '@mui/material/CircularProgress';
 
 export default function SSOPage() {
     const sp = useSearchParams();
@@ -21,7 +22,7 @@ export default function SSOPage() {
         } catch { }
 
         if (!token) {
-            router.replace("/pages/login?error=missing_token");
+            router.replace("/login?error=missing_token");
             return;
         }
 
@@ -39,5 +40,5 @@ export default function SSOPage() {
         signIn("sso", { token, redirect: true, callbackUrl });
     }, [sp, router]);
 
-    return <p>Signing you in…</p>;
+    return <CircularProgress />;
 }
