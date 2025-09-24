@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import SSOPage from "./SSOpage";
-import CircularProgress from '@mui/material/CircularProgress';
+import CircularProgress from "@mui/material/CircularProgress";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

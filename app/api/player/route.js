@@ -1,18 +1,67 @@
 import { db } from '@/lib/db';
 import jwt from 'jsonwebtoken';
+import { cookies } from 'next/headers';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
+const MDL_BASE_URL = process.env.MDL_BASE_URL;
 
-// Ambil user dari header Authorization Bearer Token
-async function getUserFromToken(req) {
-    const authHeader = req.headers.get("authorization");
-    if (!authHeader || !authHeader.startsWith("Bearer ")) return null;
+// --- helper: ambil user & token MDL dari session / header ---
+async function getUserAndMdlToken(req) {
+    const session = await getServerSession(authOptions);
+    if (session?.user?.id) {
+        return {
+            id: Number(session.user.id),
+            email: session.user.email ?? null,
+            mdlToken: session.user.token ?? null,
+        };
+    }
 
-    const token = authHeader.split(" ")[1];
+    // Fallback: Bearer <NextAuth JWT> di header (seperti implementasi awalmu)
+    const authHeader = req.headers.get('authorization');
+    if (authHeader?.startsWith('Bearer ')) {
+        try {
+            const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+            return {
+                id: Number(decoded.id),
+                email: decoded.email ?? null,
+                mdlToken: decoded.token ?? null,
+            };
+        } catch {
+            /* ignore */
+        }
+    }
+    return null;
+}
+
+// --- helper: kirim skor ke MDL ---
+async function pushScoreToMDL({ token, eventTag, elearningId, elearningType, userId, score }) {
+    if (!token || !MDL_BASE_URL) {
+        return { sent: false, reason: 'missing token or MDL_BASE_URL' };
+    }
+    const url = `${MDL_BASE_URL}/external/mycoon/score`;
+    const payload = {
+        event_tag: eventTag,
+        elearning_id: Number(elearningId),
+        elearning_type: elearningType,
+        user_id: Number(userId),
+        score: Number(score) || 0,
+    };
+
     try {
-        return jwt.verify(token, JWT_SECRET); // JWT harus punya 'id' di payload
-    } catch {
-        return null;
+        const resp = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json().catch(() => ({}));
+        return { sent: resp.ok, status: resp.status, data };
+    } catch (e) {
+        return { sent: false, error: String(e) };
     }
 }
 
@@ -20,11 +69,11 @@ export async function POST(req) {
     const connection = await db.getConnection();
 
     try {
-        const user = await getUserFromToken(req);
-        if (!user) {
-            return new Response(JSON.stringify({ error: "Unauthorized" }), {
-                status: 401,
-                headers: { "Content-Type": "application/json" },
+        // === AUTH ===
+        const user = await getUserAndMdlToken(req);
+        if (!user?.id) {
+            return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+                status: 401, headers: { 'Content-Type': 'application/json' },
             });
         }
 
@@ -38,126 +87,117 @@ export async function POST(req) {
             probingScore = 0,
             solutionScore = 0,
             objectionAndClosingScore = 0,
+
+            lastStage = null,
+            lastScore = null,
+            durationSec = null,
+
+            // override meta jika mau
+            eventTag: eventTagOverride = null,
+            elearningId: elearningIdOverride = null,
+            elearningType: elearningTypeOverride = null,
+
             journalDatas = [],
-            scenarioData = null
+            scenarioData = null,
+            meta = null,
         } = body;
 
-        // Pastikan user valid
-        const [userRows] = await connection.execute(`SELECT id FROM users WHERE id = ?`, [user.id]);
+        // === META ELEARNING dari cookie (WAJIB await) atau override dari body ===
+        const c = await cookies();
+        const eventTag = eventTagOverride ?? c.get('event-tag')?.value ?? null;
+        const elearningId = Number(elearningIdOverride ?? c.get('elearning-id')?.value ?? NaN);
+        const elearningType = elearningTypeOverride ?? c.get('elearning-type')?.value ?? null;
+
+        if (!eventTag || !Number.isFinite(elearningId)) {
+            return new Response(JSON.stringify({ error: 'Missing elearning meta (eventTag/elearningId)' }), {
+                status: 400, headers: { 'Content-Type': 'application/json' },
+            });
+        }
+
+        // === validasi user di DB ===
+        const [userRows] = await connection.execute(
+            `SELECT id FROM users WHERE id = ?`, [user.id]
+        );
         if (userRows.length === 0) {
-            return new Response(JSON.stringify({ error: "User not found" }), {
-                status: 404,
-                headers: { "Content-Type": "application/json" },
+            return new Response(JSON.stringify({ error: 'User not found' }), {
+                status: 404, headers: { 'Content-Type': 'application/json' },
             });
         }
 
         await connection.beginTransaction();
 
-        // Simpan player
-        const [playerResult] = await connection.execute(`
+        // 1) simpan attempt ke players
+        const [playerResult] = await connection.execute(
+            `
             INSERT INTO players (
                 user_id,
-                game_stage_progress,
-                target_company_selected,
-                ivca_company_result,
-                prospecting_and_profiling_score,
-                rapport_score,
-                probing_score,
-                solution_score,
-                objection_and_closing_score,
-                scenario_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `, [
-            user.id,
-            gameStageProgress || null,
-            targetCompanySelected || null,
-            ivcaCompanyResult || null,
-            prospectingAndProfilingScore,
-            rapportScore,
-            probingScore,
-            solutionScore,
-            objectionAndClosingScore,
-            scenarioData ? JSON.stringify(scenarioData) : null
-        ]);
-
+                event_tag, elearning_id, elearning_type,
+                game_stage_progress, target_company_selected, ivca_company_result,
+                prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
+                scenario_json, last_stage, last_score, last_update
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            `,
+            [
+                user.id,
+                eventTag, elearningId, elearningType,
+                gameStageProgress || null, targetCompanySelected || null, ivcaCompanyResult || null,
+                prospectingAndProfilingScore, rapportScore, probingScore, solutionScore, objectionAndClosingScore,
+                scenarioData ? JSON.stringify(scenarioData) : null,
+                lastStage, lastScore
+            ]
+        );
         const playerId = playerResult.insertId;
 
-        // Simpan journals
-        for (const journal of journalDatas) {
-            if (journal.gameStage && journal.content) {
-                await connection.execute(`
-                    INSERT INTO player_journals (player_id, game_stage, content)
-                    VALUES (?, ?, ?)
-                `, [playerId, journal.gameStage, journal.content]);
-            }
-        }
-
-        // Simpan skenario ke relational tables
-        if (scenarioData?.sceneScenarioDataRoots && Array.isArray(scenarioData.sceneScenarioDataRoots)) {
-            for (const scene of scenarioData.sceneScenarioDataRoots) {
-                await connection.execute(`
-                    INSERT INTO scenes (scene_identity, stage, scene_progress, introduction_story, knowledge_gain, agent_ai_hint)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE scene_identity = scene_identity
-                `, [
-                    scene.sceneIdentity,
-                    scene.stage,
-                    scene.sceneProgress,
-                    scene.introductionStory,
-                    scene.knowledgeGain || null,
-                    scene.agentAIHint || null
-                ]);
-
-                const [sceneRow] = await connection.execute(
-                    `SELECT id FROM scenes WHERE scene_identity = ?`,
-                    [scene.sceneIdentity]
+        // 2) journals (opsional)
+        for (const j of journalDatas || []) {
+            if (j.gameStage && j.content) {
+                await connection.execute(
+                    `INSERT INTO player_journals (player_id, game_stage, content) VALUES (?, ?, ?)`,
+                    [playerId, j.gameStage, j.content]
                 );
-                const sceneId = sceneRow[0]?.id;
-
-                // Simpan dialogues
-                for (const dialogue of scene.dialogueData || []) {
-                    await connection.execute(`
-                        INSERT INTO dialogues (scene_id, speaker_name, narration_text)
-                        VALUES (?, ?, ?)
-                    `, [sceneId, dialogue.speakerName, dialogue.narationText]);
-                }
-
-                // Simpan decisions dan optionDatas
-                if (scene.decisionData) {
-                    const [decisionResult] = await connection.execute(`
-                        INSERT INTO decisions (scene_id, question)
-                        VALUES (?, ?)
-                    `, [sceneId, scene.decisionData.question]);
-
-                    const decisionId = decisionResult.insertId;
-
-                    for (const option of scene.decisionData.optionDatas || []) {
-                        await connection.execute(`
-                            INSERT INTO decision_options (decision_id, option_text, score, next_scene_identity)
-                            VALUES (?, ?, ?, ?)
-                        `, [
-                            decisionId,
-                            option.optionText,
-                            option.score,
-                            option.nextSceneIdentity
-                        ]);
-                    }
-                }
             }
         }
+
+        // 3) ringkasan skor terbaik → user_scores (UPSERT)
+        const bestScore = Number(
+            lastScore ??
+            ((prospectingAndProfilingScore | 0) + (rapportScore | 0) + (probingScore | 0) + (solutionScore | 0) + (objectionAndClosingScore | 0))
+        ) || 0;
+
+        await connection.execute(
+            `
+            INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON DUPLICATE KEY UPDATE score = GREATEST(score, VALUES(score)), timestamp = CURRENT_TIMESTAMP
+            `,
+            [user.id, eventTag, elearningId, elearningType, bestScore]
+        );
 
         await connection.commit();
-        return new Response(JSON.stringify({ message: "Player + scenario saved", playerId }), {
-            status: 201,
-            headers: { "Content-Type": "application/json" },
+
+        // 4) kirim ke MDL (sesuai dokumentasi)
+        const mdlSync = await pushScoreToMDL({
+            token: user.mdlToken,            // dari session NextAuth
+            eventTag,
+            elearningId,
+            elearningType,
+            userId: user.id,
+            score: bestScore,
         });
+
+        return new Response(JSON.stringify({
+            ok: true,
+            playerId,
+            summary: { userId: user.id, eventTag, elearningId, elearningType, bestScore, durationSec, meta },
+            mdlSync, // buat monitoring
+        }), { status: 201, headers: { 'Content-Type': 'application/json' } });
 
     } catch (err) {
         await connection.rollback();
-        console.error("❌ Failed to save player:", err);
-        return new Response(JSON.stringify({ error: "Internal server error" }), {
-            status: 500,
-            headers: { "Content-Type": "application/json" },
+        console.error('❌ Failed to save player:', err);
+        return new Response(JSON.stringify({ error: 'Internal server error' }), {
+            status: 500, headers: { 'Content-Type': 'application/json' },
         });
     } finally {
         connection.release();

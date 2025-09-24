@@ -3,10 +3,10 @@ export const runtime = "nodejs";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
+import { autoRegisterMyCoon } from "@/lib/mycoon";
 
 const DEBUG = (process.env.SSO_DEBUG || "").toString() === "1";
 
-/* ---------- helpers ---------- */
 const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
 const mapGender = (v) => {
   const g = String(v || "").toUpperCase();
@@ -14,24 +14,24 @@ const mapGender = (v) => {
   if (g === "FEMALE") return "WANITA";
   return "none";
 };
+const toMyCoonGender = (v) => {
+  const g = String(v || "").toUpperCase();
+  if (["FEMALE", "WANITA"].includes(g)) return "FEMALE";
+  return "MALE";
+};
 
-// Deteksi pesan timeout khas axios di sisi MDL
 function isAxiosTimeoutMsg(msg) {
   return String(msg || "").toLowerCase().includes("timeout of 5000ms exceeded");
 }
 
-/* ---------- AES-256-CBC → hex, PKCS7, IV = ASCII '0' ×16 ---------- */
 function encryptHex(plain, keyStr) {
   const key = Buffer.from(String(keyStr || ""), "utf8");
-  if (key.length !== 32) {
-    throw new Error(`SSO_SECRET_KEY harus 32 byte, sekarang ${key.length}`);
-  }
-  const iv = Buffer.from("0000000000000000", "utf8"); // ASCII '0' ×16
+  if (key.length !== 32) throw new Error("SSO_SECRET_KEY harus 32 byte");
+  const iv = Buffer.from("0000000000000000", "utf8");
   const cipher = crypto.createCipheriv("aes-256-cbc", key, iv);
   return cipher.update(plain, "utf8", "hex") + cipher.final("hex");
 }
 
-/* ---------- panggil MDL (timeout 20s + retry 3x utk 502/503/504 + axios timeout) ---------- */
 async function callMDLOnce({ apiBaseUrl, bearer, username, passHex }) {
   const controller = new AbortController();
   const killer = setTimeout(() => controller.abort(), 20000);
@@ -47,7 +47,6 @@ async function callMDLOnce({ apiBaseUrl, bearer, username, passHex }) {
       signal: controller.signal,
     });
     const json = await res.json().catch(() => ({}));
-    if (DEBUG) console.log("[SSO] MDL status:", res.status, "msg:", json?.message);
     return { res, json };
   } catch (e) {
     return {
@@ -66,12 +65,11 @@ async function callMDLWithRetry(args, tries = 3) {
     const msg = last?.json?.message || "";
     const retriable = isAxiosTimeoutMsg(msg) || [502, 503, 504].includes(last?.res?.status);
     if (last.res?.ok || !retriable) return last;
-    await new Promise((r) => setTimeout(r, 800 * (i + 1))); // backoff 0.8s,1.6s,2.4s
+    await new Promise((r) => setTimeout(r, 800 * (i + 1)));
   }
   return last;
 }
 
-/* ---------- handler ---------- */
 export async function POST(req) {
   try {
     const body = await req.json();
@@ -79,15 +77,11 @@ export async function POST(req) {
     const userIn  = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
     const nikIn   = trimOrNull(body?.nik);
-    // password TIDAK di-trim
     const password = body?.password != null ? String(body.password) : null;
 
     const identifier = userIn || emailIn || nikIn || null;
     if (!identifier || !password) {
-      return Response.json(
-        { message: "Wajib isi password dan salah satu: username / email / NIK" },
-        { status: 400 }
-      );
+      return Response.json({ message: "Wajib isi password dan salah satu: username / email / NIK" }, { status: 400 });
     }
 
     const apiBaseUrl = process.env.SSO_API_BASE_URL;
@@ -97,22 +91,7 @@ export async function POST(req) {
       return Response.json({ message: "Konfigurasi SSO API tidak lengkap" }, { status: 500 });
     }
 
-    if (DEBUG) {
-      const kb = Buffer.from(String(ssoKey), "utf8");
-      const masked = (bearer || "").replace(/^(.{8}).+(.{6})$/, "$1…$2");
-      console.log("[SSO][KEY] len =", kb.length);
-      console.log("[SSO][KEY] hex =", kb.toString("hex"));
-      console.log("[SSO] token(mask) =", masked);
-      console.log("[SSO][DEBUG] probe='fikrimsMDL*135' =>", encryptHex("fikrimsMDL*135", ssoKey));
-    }
-
-    let passHex;
-    try {
-      passHex = encryptHex(password, ssoKey);
-    } catch (e) {
-      return Response.json({ message: e?.message || "Encrypt error" }, { status: 400 });
-    }
-    if (DEBUG) console.log("[SSO][DEBUG] ident =", identifier, " | passHex =", passHex);
+    const passHex = encryptHex(password, ssoKey);
 
     const { res, json } = await callMDLWithRetry({
       apiBaseUrl,
@@ -122,17 +101,14 @@ export async function POST(req) {
     });
 
     if (!res.ok) {
-      // NEW: jika pesan dari MDL mengandung 'timeout of 5000ms exceeded', treat as 503 + pesan ramah
       const msg = json?.message || "";
       const friendly = isAxiosTimeoutMsg(msg)
         ? "Layanan SSO MDL sedang lambat/tidak tersedia. Coba lagi beberapa saat."
         : (msg || "SSO Login failed");
-      const effectiveStatus = isAxiosTimeoutMsg(msg) ? 503 : res.status;
-
-      return Response.json({ message: friendly }, { status: effectiveStatus });
+      return Response.json({ message: friendly }, { status: res.status });
     }
 
-    // ----- sinkron user lokal -----
+    // sinkron user lokal
     const ext = json?.data || {};
     const email  = trimOrNull(ext.email);
     const nik    = trimOrNull(ext.nik);
@@ -170,12 +146,23 @@ export async function POST(req) {
         [name, email, "", "user", 1, gender, nik]
       );
       const [ref] = await db.query(
-        `SELECT * FROM users
-          WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-          LIMIT 1`,
+        `SELECT * FROM users WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL) LIMIT 1`,
         [email, email, nik, nik]
       );
       user = ref[0];
+    }
+
+    // Auto-register ke myCoon pakai users.id
+    try {
+      await autoRegisterMyCoon({
+        id: user.id,
+        nik,
+        email,
+        name,
+        gender: toMyCoonGender(ext.gender || user.gender),
+      });
+    } catch (e) {
+      console.error("[myCoon] auto-register error:", e);
     }
 
     const jwtSecret = process.env.NEXTAUTH_SECRET;

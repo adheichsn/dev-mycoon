@@ -20,9 +20,8 @@ export default function SimulationPage({
         if (elearnId) localStorage.setItem("elearning-id", elearnId);
         if (elearnType) localStorage.setItem("elearning-type", elearnType);
 
-        // bersihkan cookie agar tidak nempel ke sesi berikutnya
-        const del = (name) => (document.cookie = `${name}=; path=/; max-age=0; samesite=lax`);
-        del("event-tag"); del("elearning-id"); del("elearning-type");
+        // Kalau mau bersihkan cookie setelah dipakai:
+        // fetch('/api/elearning', { method: 'DELETE' }).catch(()=>{});
 
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType]);

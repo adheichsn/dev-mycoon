@@ -15,12 +15,15 @@ import {
     Select,
     MenuItem,
     InputLabel,
-    Toolbar,
     Grid,
     Button,
     CircularProgress,
     Alert,
+    TextField,
 } from "@mui/material";
+import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
+import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
+import dayjs from "dayjs";
 
 const ID_NUMBER = new Intl.NumberFormat("id-ID");
 const ID_DATETIME = new Intl.DateTimeFormat("id-ID", {
@@ -30,20 +33,23 @@ const ID_DATETIME = new Intl.DateTimeFormat("id-ID", {
 
 export default function LeaderboardPage() {
     const [leaderboard, setLeaderboard] = useState([]);
-    const [timeRange, setTimeRange] = useState("all"); // "day" | "week" | "month" | "all"
-    const [stage, setStage] = useState("all"); // "all" | keys below
+    const [timeRange, setTimeRange] = useState("all");
+    const [stage, setStage] = useState("all");
     const [loading, setLoading] = useState(false);
     const [err, setErr] = useState("");
+    const [startDate, setStartDate] = useState(null);
+    const [endDate, setEndDate] = useState(null);
 
     const qs = useMemo(() => {
         const params = new URLSearchParams({
             timeRange,
             stage,
-            // cache buster supaya selalu fresh
+            startDate: startDate ? startDate.toISOString().slice(0, 19).replace("T", " ") : "",
+            endDate: endDate ? endDate.toISOString().slice(0, 19).replace("T", " ") : "",
             _t: String(Date.now()),
         });
         return params.toString();
-    }, [timeRange, stage]);
+    }, [timeRange, stage, startDate, endDate]);
 
     useEffect(() => {
         fetchLeaderboard();
@@ -56,9 +62,7 @@ export default function LeaderboardPage() {
         try {
             const res = await fetch(`/api/leaderboard?${qs}`, { cache: "no-store" });
             const data = await res.json();
-            if (!res.ok) {
-                throw new Error(data?.error || "Gagal memuat leaderboard");
-            }
+            if (!res.ok) throw new Error(data?.error || "Gagal memuat leaderboard");
             setLeaderboard(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error("Failed to fetch leaderboard:", error);
@@ -94,7 +98,7 @@ export default function LeaderboardPage() {
                         </FormControl>
                     </Grid>
 
-                    <Grid item xs={12} md={4}>
+                    <Grid item xs={12} md={3}>
                         <FormControl fullWidth>
                             <InputLabel id="stage-filter-label">Stage</InputLabel>
                             <Select
@@ -112,6 +116,26 @@ export default function LeaderboardPage() {
                             </Select>
                         </FormControl>
                     </Grid>
+
+                    {/* Date Filters */}
+                    <LocalizationProvider dateAdapter={AdapterDayjs}>
+                        <Grid item xs={12} md={3}>
+                            <DatePicker
+                                label="Start Date"
+                                value={startDate}
+                                onChange={(newValue) => setStartDate(newValue ? dayjs(newValue) : null)}
+                                slotProps={{ textField: { fullWidth: true } }}
+                            />
+                        </Grid>
+                        <Grid item xs={12} md={3}>
+                            <DatePicker
+                                label="End Date"
+                                value={endDate}
+                                onChange={(newValue) => setEndDate(newValue ? dayjs(newValue) : null)}
+                                slotProps={{ textField: { fullWidth: true } }}
+                            />
+                        </Grid>
+                    </LocalizationProvider>
 
                     <Grid item xs={12} md="auto">
                         <Button variant="outlined" onClick={fetchLeaderboard} disabled={loading}>

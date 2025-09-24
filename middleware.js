@@ -5,25 +5,49 @@ import jwt from "jsonwebtoken";
 const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
 
 export async function middleware(req) {
-    const { pathname } = req.nextUrl;
+    const url = new URL(req.url);
+    const { pathname, searchParams, origin } = url;
 
-    // 1. Cek token dari NextAuth session (cookies)
+    // 1) Mirror param SSO -> cookies (overwrite setiap hit)
+    if (pathname === "/sso") {
+        const res = NextResponse.next();
+
+        const set = (name, q) => {
+            const v = searchParams.get(q);
+            if (v) {
+                res.cookies.set(name, v, {
+                    path: "/",
+                    sameSite: "lax",
+                    maxAge: 60 * 60 * 24, // 1 hari; sesuaikan
+                    secure: process.env.NODE_ENV === "production",
+                });
+            }
+        };
+
+        set("event-tag", "event-tag");
+        set("elearning-id", "elearning-id");
+        set("elearning-type", "elearning-type");
+        set("callbackUrl", "callbackUrl");
+
+        const cb = searchParams.get("callbackUrl");
+        if (cb && cb.startsWith("/")) {
+            return NextResponse.redirect(new URL(cb, origin), { headers: res.headers });
+        }
+        return res;
+    }
+
     let token = await getToken({ req, secret });
 
-    // 2. Kalau belum ada, cek dari Authorization header (Bearer)
     if (!token) {
         const authHeader = req.headers.get("authorization");
-        if (authHeader && authHeader.startsWith("Bearer ")) {
+        if (authHeader?.startsWith("Bearer ")) {
             const jwtToken = authHeader.split(" ")[1];
             try {
                 token = jwt.verify(jwtToken, secret);
-            } catch (err) {
-                // Token invalid, do nothing (biar jatuh ke redirect)
-            }
+            } catch { /* ignore */ }
         }
     }
 
-    // --- Cek authentication dan role
     if (!token && (pathname.startsWith("/dashboard") || pathname.startsWith("/simulation"))) {
         return NextResponse.redirect(new URL("/pages/login", req.url));
     }
@@ -32,10 +56,9 @@ export async function middleware(req) {
         return NextResponse.redirect(new URL("/simulation", req.url));
     }
 
-    // Kalau lolos, lanjut
     return NextResponse.next();
 }
 
 export const config = {
-    matcher: ["/dashboard/:path*", "/simulation/:path*"],
+    matcher: ["/sso", "/dashboard/:path*", "/simulation/:path*"],
 };

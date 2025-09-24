@@ -1,157 +1,108 @@
-import { db } from '@/lib/db';
-import { requireAdmin } from '@/lib/middleware/auth';
+import { NextResponse } from "next/server";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { db } from "@/lib/db";
 
-// GET /api/scores
+// GET /api/scores?q=&userId=&eventTag=&elearningId=&elearningType=&page=1&pageSize=20
 export async function GET(req) {
-    const session = await requireAdmin(req);
-    if (!session) {
-        return new Response(JSON.stringify({ error: "Unauthorized" }), {
-            status: 403,
-            headers: { "Content-Type": "application/json" },
-        });
-    }
+  const session = await getServerSession(authOptions);
+  if (!session || session.user.role !== "admin") {
+    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+  }
 
-    const { searchParams } = new URL(req.url);
-    const userId = searchParams.get('userId') || null;
-    const eventTag = searchParams.get('eventTag') || null;
-    const q = (searchParams.get('q') || '').trim();
+  const url = new URL(req.url);
+  const q = (url.searchParams.get("q") || "").trim();
+  const userId = url.searchParams.get("userId") || "";
+  const eventTag = url.searchParams.get("eventTag") || "";
+  const elearningId = url.searchParams.get("elearningId") || "";
+  const elearningType = url.searchParams.get("elearningType") || "";
 
-    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const pageSize = Math.min(200, Math.max(1, parseInt(searchParams.get('pageSize') || '50', 10)));
-    const offset = (page - 1) * pageSize;
+  const page = Math.max(parseInt(url.searchParams.get("page") || "1", 10), 1);
+  const pageSize = Math.min(parseInt(url.searchParams.get("pageSize") || "20", 10), 200);
+  const offset = (page - 1) * pageSize;
 
-    const connection = await db.getConnection();
-    try {
-        const unionSql = `
-      SELECT
-        us.user_id,
-        us.event_tag,
-        us.elearning_id,
-        NULL AS elearning_type,
-        us.score,
-        us.timestamp
-      FROM user_scores us
-      UNION ALL
+  const where = ["1=1"];
+  const params = [];
+
+  if (userId)       { where.push("p.user_id = ?"); params.push(userId); }
+  if (eventTag)     { where.push("p.event_tag = ?"); params.push(eventTag); }
+  if (elearningId)  { where.push("p.elearning_id = ?"); params.push(elearningId); }
+  if (elearningType){ where.push("p.elearning_type = ?"); params.push(elearningType); }
+
+  // search bebas: user name/email OR eventTag/elearningId/elearningType
+  let searchSql = "";
+  if (q) {
+    searchSql = ` AND (
+      u.name LIKE ? OR u.email LIKE ? OR
+      p.event_tag LIKE ? OR p.elearning_id LIKE ? OR p.elearning_type LIKE ?
+    )`;
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+
+  // total groups
+  const [[{ total } = { total: 0 }]] = await db.query(
+    `
+    SELECT COUNT(*) AS total FROM (
+      SELECT p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+      FROM players p
+      JOIN users u ON u.id = p.user_id
+      WHERE ${where.join(" AND ")} ${searchSql}
+      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+    ) AS g
+    `,
+    params
+  );
+
+  // data
+  const [rows] = await db.query(
+    `
+    SELECT
+      g.user_id AS userId,
+      u.name AS userName,
+      u.email AS userEmail,
+      g.event_tag AS eventTag,
+      g.elearning_id AS elearningId,
+      g.elearning_type AS elearningType,
+      g.last_score AS lastScore,
+      g.attempts,
+      g.avg_score AS avgScore,
+      g.min_score AS minScore,
+      g.max_score AS maxScore,
+      g.last_timestamp AS lastTimestamp
+    FROM (
       SELECT
         p.user_id,
         p.event_tag,
         p.elearning_id,
         p.elearning_type,
-        COALESCE(
-          p.last_score,
-          ROUND(
-            (
-              COALESCE(NULLIF(p.prospecting_and_profiling_score, 0), 0) +
-              COALESCE(NULLIF(p.rapport_score,                      0), 0) +
-              COALESCE(NULLIF(p.probing_score,                      0), 0) +
-              COALESCE(NULLIF(p.solution_score,                     0), 0) +
-              COALESCE(NULLIF(p.objection_and_closing_score,        0), 0)
-            ) / NULLIF(
-              (p.prospecting_and_profiling_score > 0) +
-              (p.rapport_score                      > 0) +
-              (p.probing_score                      > 0) +
-              (p.solution_score                     > 0) +
-              (p.objection_and_closing_score        > 0),
-              0
-            )
-          )
-        ) AS score,
-        p.last_update AS timestamp
+        COUNT(*) AS attempts,
+        AVG(p.last_score) AS avg_score,
+        MIN(p.last_score) AS min_score,
+        MAX(p.last_score) AS max_score,
+        MAX(p.created_at) AS last_timestamp,
+        (SELECT p2.last_score FROM players p2
+          WHERE p2.user_id = p.user_id
+          AND p2.event_tag = p.event_tag
+          AND p2.elearning_id = p.elearning_id
+          AND ( (p2.elearning_type IS NULL AND p.elearning_type IS NULL) OR p2.elearning_type = p.elearning_type )
+          ORDER BY p2.created_at DESC LIMIT 1
+        ) AS last_score
       FROM players p
-      WHERE
-        (
-          p.last_score IS NOT NULL OR
-          (p.prospecting_and_profiling_score > 0 OR
-            p.rapport_score                   > 0 OR
-            p.probing_score                   > 0 OR
-            p.solution_score                  > 0 OR
-            p.objection_and_closing_score     > 0)
-        )
-    `;
-
-        const where = [];
-        const vals = [];
-        if (userId) { where.push('x.user_id = ?'); vals.push(userId); }
-        if (eventTag) { where.push('x.event_tag = ?'); vals.push(eventTag); }
-        if (q) {
-            where.push(`(
-        u.name LIKE ? OR u.email LIKE ? OR
-        x.event_tag LIKE ? OR x.elearning_id LIKE ? OR x.elearning_type LIKE ? 
-      )`);
-            vals.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
-        }
-        const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-
-        const [cnt] = await connection.query(
-            `
-      SELECT COUNT(*) AS total
-      FROM (
-        SELECT x.user_id, COALESCE(x.event_tag, '(no-tag)') AS event_tag, COALESCE(x.elearning_id, '(none)') AS elearning_id
-        FROM (${unionSql}) x
-        JOIN users u ON u.id = x.user_id
-        ${whereSql}
-        GROUP BY x.user_id, COALESCE(x.event_tag, '(no-tag)'), COALESCE(x.elearning_id, '(none)')
-      ) t
-      `, vals);
-        const total = cnt?.[0]?.total || 0;
-
-        const [rows] = await connection.query(
-            `
-      SELECT
-        x.user_id,
-        u.name  AS user_name,
-        u.email AS user_email,
-        COALESCE(x.event_tag, '(no-tag)') AS event_tag,
-        COALESCE(x.elearning_id, '(none)') AS elearning_id,
-        SUBSTRING_INDEX(
-          GROUP_CONCAT(COALESCE(x.elearning_type, '') ORDER BY x.timestamp DESC SEPARATOR ','), 
-          ',', 1
-        ) AS elearning_type,
-        SUBSTRING_INDEX(
-          GROUP_CONCAT(COALESCE(x.score, 0) ORDER BY x.timestamp DESC SEPARATOR ','), 
-          ',', 1
-        ) AS last_score,
-        MAX(x.timestamp) AS last_timestamp,
-        COUNT(*)         AS attempts,
-        ROUND(AVG(x.score), 2) AS avg_score,
-        MIN(x.score)     AS min_score,
-        MAX(x.score)     AS max_score
-      FROM
-        (${unionSql}) x
-      JOIN users u ON u.id = x.user_id
-      ${whereSql}
-      GROUP BY x.user_id, COALESCE(x.event_tag, '(no-tag)'), COALESCE(x.elearning_id, '(none)')
+      JOIN users u ON u.id = p.user_id
+      WHERE ${where.join(" AND ")} ${searchSql}
+      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
       ORDER BY last_timestamp DESC
       LIMIT ? OFFSET ?
-      `, [...vals, pageSize, offset]);
+    ) AS g
+    JOIN users u ON u.id = g.user_id
+    `,
+    [...params, pageSize, offset]
+  );
 
-        return new Response(JSON.stringify({
-            page, pageSize, total,
-            data: rows.map(r => ({
-                userId: r.user_id,
-                userName: r.user_name,
-                userEmail: r.user_email,
-                eventTag: r.event_tag,
-                elearningId: r.elearning_id,
-                elearningType: r.elearning_type || null,
-                lastScore: r.last_score != null ? Number(r.last_score) : null,
-                lastTimestamp: r.last_timestamp,
-                attempts: Number(r.attempts || 0),
-                avgScore: r.avg_score != null ? Number(r.avg_score) : null,
-                minScore: r.min_score != null ? Number(r.min_score) : null,
-                maxScore: r.max_score != null ? Number(r.max_score) : null
-            }))
-        }), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-        });
-    } catch (err) {
-        console.error('GET /api/scores error:', err);
-        return new Response(JSON.stringify({ error: "Internal Server Error" }), {
-            status: 500,
-            headers: { "Content-Type": "application/json" },
-        });
-    } finally {
-        connection.release();
-    }
+  return NextResponse.json({
+    total,
+    page,
+    pageSize,
+    data: rows,
+  });
 }
