@@ -12,7 +12,7 @@ export default function ScoresPage() {
     const [loadingId, setLoadingId] = useState(null);
     const [loading, setLoading] = useState(true);
 
-    // ambil data dari API
+    // ambil data dari API /api/scores
     useEffect(() => {
         async function fetchScores() {
             try {
@@ -28,8 +28,12 @@ export default function ScoresPage() {
         fetchScores();
     }, []);
 
-    // handler push
+    // handler push ke MDL
     async function handlePush(playerId) {
+        if (!playerId) {
+            alert("⚠️ Missing playerId");
+            return;
+        }
         try {
             setLoadingId(playerId);
             const res = await fetch("/api/scores/push", {
@@ -86,10 +90,10 @@ export default function ScoresPage() {
                                 <TableCell align="right">{row.lastScore ?? "-"}</TableCell>
                                 <TableCell align="center">
                                     <IconButton
-                                        onClick={() => handlePush(row.id || row.playerId)}
-                                        disabled={loadingId === (row.id || row.playerId)}
+                                        onClick={() => handlePush(row.playerId)}
+                                        disabled={loadingId === row.playerId}
                                     >
-                                        {loadingId === (row.id || row.playerId)
+                                        {loadingId === row.playerId
                                             ? <CircularProgress size={20} />
                                             : <SyncIcon />}
                                     </IconButton>
