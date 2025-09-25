@@ -29,7 +29,7 @@ export async function GET(req) {
   if (elearningId)  { where.push("p.elearning_id = ?"); params.push(elearningId); }
   if (elearningType){ where.push("p.elearning_type = ?"); params.push(elearningType); }
 
-  // search bebas: user name/email OR eventTag/elearningId/elearningType
+  // search bebas
   let searchSql = "";
   if (q) {
     searchSql = ` AND (
@@ -53,10 +53,11 @@ export async function GET(req) {
     params
   );
 
-  // data
+  // data utama
   const [rows] = await db.query(
     `
     SELECT
+      g.playerId,
       g.user_id AS userId,
       u.name AS userName,
       u.email AS userEmail,
@@ -80,13 +81,22 @@ export async function GET(req) {
         MIN(p.last_score) AS min_score,
         MAX(p.last_score) AS max_score,
         MAX(p.created_at) AS last_timestamp,
+        -- last_score terbaru
         (SELECT p2.last_score FROM players p2
           WHERE p2.user_id = p.user_id
           AND p2.event_tag = p.event_tag
           AND p2.elearning_id = p.elearning_id
-          AND ( (p2.elearning_type IS NULL AND p.elearning_type IS NULL) OR p2.elearning_type = p.elearning_type )
+          AND ((p2.elearning_type IS NULL AND p.elearning_type IS NULL) OR p2.elearning_type = p.elearning_type)
           ORDER BY p2.created_at DESC LIMIT 1
-        ) AS last_score
+        ) AS last_score,
+        -- playerId terbaru
+        (SELECT p2.id FROM players p2
+          WHERE p2.user_id = p.user_id
+          AND p2.event_tag = p.event_tag
+          AND p2.elearning_id = p.elearning_id
+          AND ((p2.elearning_type IS NULL AND p.elearning_type IS NULL) OR p2.elearning_type = p.elearning_type)
+          ORDER BY p2.created_at DESC LIMIT 1
+        ) AS playerId
       FROM players p
       JOIN users u ON u.id = p.user_id
       WHERE ${where.join(" AND ")} ${searchSql}
