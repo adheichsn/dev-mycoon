@@ -5,7 +5,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
-const MDL_BASE_URL = process.env.MDL_BASE_URL;
+const MDL_BASE_URL = process.env.SSO_API_BASE_URL;
 
 // --- helper: ambil user & token MDL dari session / header ---
 async function getUserAndMdlToken(req) {
@@ -137,8 +137,7 @@ export async function POST(req) {
                 scenario_json, last_stage, last_score, last_update
             )
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            `,
-            [
+            `, [
                 user.id,
                 eventTag, elearningId, elearningType,
                 gameStageProgress || null, targetCompanySelected || null, ivcaCompanyResult || null,
@@ -170,15 +169,16 @@ export async function POST(req) {
             INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             ON DUPLICATE KEY UPDATE score = GREATEST(score, VALUES(score)), timestamp = CURRENT_TIMESTAMP
-            `,
-            [user.id, eventTag, elearningId, elearningType, bestScore]
+            `, [
+                user.id, eventTag, elearningId, elearningType, bestScore
+            ]
         );
 
         await connection.commit();
 
         // 4) kirim ke MDL (sesuai dokumentasi)
         const mdlSync = await pushScoreToMDL({
-            token: user.mdlToken,            // dari session NextAuth
+            token: user.mdlToken,
             eventTag,
             elearningId,
             elearningType,

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import {
     Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-    Paper, IconButton, CircularProgress, Typography, Box
+    Paper, IconButton, CircularProgress, Typography, Box, Snackbar
 } from "@mui/material";
 import SyncIcon from "@mui/icons-material/Sync";
 
@@ -11,16 +11,21 @@ export default function ScoresPage() {
     const [rows, setRows] = useState([]);
     const [loadingId, setLoadingId] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "" });
 
     // ambil data dari API /api/scores
     useEffect(() => {
         async function fetchScores() {
             try {
                 const res = await fetch("/api/scores?page=1&pageSize=50");
+                if (!res.ok) {
+                    throw new Error("Failed to fetch scores");
+                }
                 const data = await res.json();
                 setRows(data.data || []);
             } catch (err) {
                 console.error("Fetch scores error:", err);
+                setSnackbar({ open: true, message: "Error fetching scores, please try again.", severity: "error" });
             } finally {
                 setLoading(false);
             }
@@ -31,7 +36,7 @@ export default function ScoresPage() {
     // handler push ke MDL
     async function handlePush(playerId) {
         if (!playerId) {
-            alert("⚠️ Missing playerId");
+            setSnackbar({ open: true, message: "⚠️ Missing playerId", severity: "warning" });
             return;
         }
         try {
@@ -41,15 +46,17 @@ export default function ScoresPage() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ playerId }),
             });
+
             const result = await res.json();
+
             if (res.ok) {
-                alert("✅ Score pushed: " + result.message);
+                setSnackbar({ open: true, message: `✅ Score pushed: ${result.message}`, severity: "success" });
             } else {
-                alert("❌ Error: " + result.message);
+                setSnackbar({ open: true, message: `❌ Error: ${result.message}`, severity: "error" });
             }
         } catch (err) {
             console.error(err);
-            alert("⚠️ Failed to push score");
+            setSnackbar({ open: true, message: "⚠️ Failed to push score", severity: "error" });
         } finally {
             setLoadingId(null);
         }
@@ -103,6 +110,15 @@ export default function ScoresPage() {
                     </TableBody>
                 </Table>
             </TableContainer>
+
+            {/* Snackbar for Feedback */}
+            <Snackbar
+                open={snackbar.open}
+                autoHideDuration={6000}
+                onClose={() => setSnackbar({ ...snackbar, open: false })}
+                message={snackbar.message}
+                severity={snackbar.severity}
+            />
         </Box>
     );
 }
