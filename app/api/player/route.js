@@ -4,21 +4,24 @@ import { cookies } from 'next/headers';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/route';
 
+export const dynamic = 'force-dynamic';
+
 const JWT_SECRET = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
 const MDL_BASE_URL = process.env.MDL_BASE_URL;
 
 // --- helper: ambil user & token MDL dari session / header ---
 async function getUserAndMdlToken(req) {
+    // App Router: cukup panggil tanpa req/res (kamu sudah benar)
     const session = await getServerSession(authOptions);
     if (session?.user?.id) {
         return {
             id: Number(session.user.id),
             email: session.user.email ?? null,
-            mdlToken: session.user.token ?? null,
+            mdlToken: session.user.token ?? null, // ini token MDL dari SSO
         };
     }
 
-    // Fallback: Bearer <NextAuth JWT> di header (seperti implementasi awalmu)
+    // Fallback: Authorization: Bearer <NextAuth JWT> di header
     const authHeader = req.headers.get('authorization');
     if (authHeader?.startsWith('Bearer ')) {
         try {
@@ -26,7 +29,7 @@ async function getUserAndMdlToken(req) {
             return {
                 id: Number(decoded.id),
                 email: decoded.email ?? null,
-                mdlToken: decoded.token ?? null,
+                mdlToken: decoded.token ?? null, // token MDL disimpan di payload.token
             };
         } catch {
             /* ignore */
@@ -43,8 +46,8 @@ async function pushScoreToMDL({ token, eventTag, elearningId, elearningType, use
     const url = `${MDL_BASE_URL}/external/mycoon/score`;
     const payload = {
         event_tag: eventTag,
-        elearning_id: Number(elearningId),
-        elearning_type: elearningType,
+        elearning_id: Number(elearningId),     // MDL minta number
+        elearning_type: elearningType || '',   // pastikan string
         user_id: Number(userId),
         score: Number(score) || 0,
     };
@@ -58,7 +61,10 @@ async function pushScoreToMDL({ token, eventTag, elearningId, elearningType, use
             },
             body: JSON.stringify(payload),
         });
-        const data = await resp.json().catch(() => ({}));
+
+        const text = await resp.text();
+        let data; try { data = JSON.parse(text); } catch { data = text; }
+
         return { sent: resp.ok, status: resp.status, data };
     } catch (e) {
         return { sent: false, error: String(e) };
@@ -67,6 +73,7 @@ async function pushScoreToMDL({ token, eventTag, elearningId, elearningType, use
 
 export async function POST(req) {
     const connection = await db.getConnection();
+    let inTx = false;
 
     try {
         // === AUTH ===
@@ -77,7 +84,7 @@ export async function POST(req) {
             });
         }
 
-        const body = await req.json();
+        const body = await req.json().catch(() => ({}));
         const {
             gameStageProgress,
             targetCompanySelected,
@@ -100,15 +107,20 @@ export async function POST(req) {
             journalDatas = [],
             scenarioData = null,
             meta = null,
-        } = body;
+        } = body || {};
 
         // === META ELEARNING dari cookie (WAJIB await) atau override dari body ===
         const c = await cookies();
-        const eventTag = eventTagOverride ?? c.get('event-tag')?.value ?? null;
-        const elearningId = Number(elearningIdOverride ?? c.get('elearning-id')?.value ?? NaN);
-        const elearningType = elearningTypeOverride ?? c.get('elearning-type')?.value ?? null;
+        const eventTag = (eventTagOverride ?? c.get('event-tag')?.value ?? '').toString().trim() || null;
 
-        if (!eventTag || !Number.isFinite(elearningId)) {
+        // DB kamu: players.elearning_id = VARCHAR(64) ⟶ simpan sebagai string
+        const elearningIdStr = (elearningIdOverride ?? c.get('elearning-id')?.value ?? '').toString().trim();
+        const elearningIdNum = Number(elearningIdStr); // untuk MDL nanti
+
+        // penting: untuk upsert user_scores, jangan NULL—pakai '' bila kosong
+        const elearningTypeKey = (elearningTypeOverride ?? c.get('elearning-type')?.value ?? '').toString().trim();
+
+        if (!eventTag || !Number.isFinite(elearningIdNum)) {
             return new Response(JSON.stringify({ error: 'Missing elearning meta (eventTag/elearningId)' }), {
                 status: 400, headers: { 'Content-Type': 'application/json' },
             });
@@ -125,24 +137,33 @@ export async function POST(req) {
         }
 
         await connection.beginTransaction();
+        inTx = true;
 
         // 1) simpan attempt ke players
         const [playerResult] = await connection.execute(
             `
-            INSERT INTO players (
-                user_id,
-                event_tag, elearning_id, elearning_type,
-                game_stage_progress, target_company_selected, ivca_company_result,
-                prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
-                scenario_json, last_stage, last_score, last_update
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            `,
+      INSERT INTO players (
+        user_id,
+        event_tag, elearning_id, elearning_type,
+        game_stage_progress, target_company_selected, ivca_company_result,
+        prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
+        scenario_json, last_stage, last_score, last_update
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      `,
             [
                 user.id,
-                eventTag, elearningId, elearningType,
-                gameStageProgress || null, targetCompanySelected || null, ivcaCompanyResult || null,
-                prospectingAndProfilingScore, rapportScore, probingScore, solutionScore, objectionAndClosingScore,
+                eventTag,               // VARCHAR(255)
+                elearningIdStr,         // VARCHAR(64) ⟵ simpan string
+                elearningTypeKey || null, // players.elearning_type boleh NULL
+                gameStageProgress || null,
+                targetCompanySelected || null,
+                ivcaCompanyResult || null,
+                prospectingAndProfilingScore | 0,
+                rapportScore | 0,
+                probingScore | 0,
+                solutionScore | 0,
+                objectionAndClosingScore | 0,
                 scenarioData ? JSON.stringify(scenarioData) : null,
                 lastStage, lastScore
             ]
@@ -150,38 +171,50 @@ export async function POST(req) {
         const playerId = playerResult.insertId;
 
         // 2) journals (opsional)
-        for (const j of journalDatas || []) {
-            if (j.gameStage && j.content) {
-                await connection.execute(
-                    `INSERT INTO player_journals (player_id, game_stage, content) VALUES (?, ?, ?)`,
-                    [playerId, j.gameStage, j.content]
-                );
+        if (Array.isArray(journalDatas)) {
+            for (const j of journalDatas) {
+                if (j?.gameStage && j?.content) {
+                    await connection.execute(
+                        `INSERT INTO player_journals (player_id, game_stage, content) VALUES (?, ?, ?)`,
+                        [playerId, j.gameStage, j.content]
+                    );
+                }
             }
         }
 
-        // 3) ringkasan skor terbaik → user_scores (UPSERT)
-        const bestScore = Number(
-            lastScore ??
-            ((prospectingAndProfilingScore | 0) + (rapportScore | 0) + (probingScore | 0) + (solutionScore | 0) + (objectionAndClosingScore | 0))
-        ) || 0;
+        // 3) ringkasan skor terbaik → user_scores (UPSERT by unique key)
+        const bestScore =
+            Number(
+                lastScore ??
+                ((prospectingAndProfilingScore | 0) +
+                    (rapportScore | 0) +
+                    (probingScore | 0) +
+                    (solutionScore | 0) +
+                    (objectionAndClosingScore | 0))
+            ) || 0;
 
+        // user_scores.elearning_type kamu kita set NOT NULL DEFAULT '' (lihat migrasi),
+        // maka kirim string ('' kalau kosong) agar ON DUPLICATE KEY bekerja.
         await connection.execute(
             `
             INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
             VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON DUPLICATE KEY UPDATE score = GREATEST(score, VALUES(score)), timestamp = CURRENT_TIMESTAMP
+            ON DUPLICATE KEY UPDATE
+                score = GREATEST(score, VALUES(score)),
+                timestamp = CURRENT_TIMESTAMP
             `,
-            [user.id, eventTag, elearningId, elearningType, bestScore]
+            [user.id, eventTag, elearningIdStr, elearningTypeKey, bestScore]
         );
 
         await connection.commit();
+        inTx = false;
 
         // 4) kirim ke MDL (sesuai dokumentasi)
         const mdlSync = await pushScoreToMDL({
-            token: user.mdlToken,            // dari session NextAuth
+            token: user.mdlToken,          // dari session NextAuth / JWT
             eventTag,
-            elearningId,
-            elearningType,
+            elearningId: elearningIdNum,   // MDL ingin number
+            elearningType: elearningTypeKey,
             userId: user.id,
             score: bestScore,
         });
@@ -189,12 +222,22 @@ export async function POST(req) {
         return new Response(JSON.stringify({
             ok: true,
             playerId,
-            summary: { userId: user.id, eventTag, elearningId, elearningType, bestScore, durationSec, meta },
+            summary: {
+                userId: user.id,
+                eventTag,
+                elearningId: elearningIdStr,
+                elearningType: elearningTypeKey,
+                bestScore,
+                durationSec,
+                meta
+            },
             mdlSync, // buat monitoring
         }), { status: 201, headers: { 'Content-Type': 'application/json' } });
 
     } catch (err) {
-        await connection.rollback();
+        if (inTx) {
+            try { await connection.rollback(); } catch { }
+        }
         console.error('❌ Failed to save player:', err);
         return new Response(JSON.stringify({ error: 'Internal server error' }), {
             status: 500, headers: { 'Content-Type': 'application/json' },

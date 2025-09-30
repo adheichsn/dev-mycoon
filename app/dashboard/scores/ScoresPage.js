@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
     Box, Stack, TextField, Select, MenuItem, Button, Typography,
-    IconButton, Tooltip, Paper
+    IconButton, Tooltip, Paper, Snackbar, Alert,
+    Menu, Dialog, DialogTitle, DialogContent, DialogActions
 } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import DownloadIcon from "@mui/icons-material/Download";
+import CloudUploadIcon from "@mui/icons-material/CloudUpload";
+import MoreVertIcon from "@mui/icons-material/MoreVert";
 import { DataGrid } from "@mui/x-data-grid";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 
@@ -35,6 +38,17 @@ export default function ScoresPage() {
     const [rows, setRows] = useState([]);
     const [rowCount, setRowCount] = useState(0);
     const [loading, setLoading] = useState(true);
+
+    // snackbar
+    const [snack, setSnack] = useState({ open: false, msg: "", sev: "success" });
+
+    // menu anchor per-row
+    const [menuAnchor, setMenuAnchor] = useState(null);
+    const [menuRow, setMenuRow] = useState(null);
+
+    // dialog manual push
+    const [manualOpen, setManualOpen] = useState(false);
+    const [manualScore, setManualScore] = useState("");
 
     // sync URL
     useEffect(() => {
@@ -78,6 +92,73 @@ export default function ScoresPage() {
         return () => controller.abort();
     }, [q, userId, eventTag, elearningId, elearningType, page, pageSize]);
 
+    // API call: push ke MDL
+    const pushToMDL = async ({ row, source, score }) => {
+        try {
+            const payload = {
+                userId: row.userId,
+                eventTag: row.eventTag,
+                elearningId: row.elearningId,
+                elearningType: row.elearningType || "",
+                source, // "best" | "latest" | "manual"
+            };
+            if (source === "manual") {
+                payload.score = Number(score);
+            }
+            const res = await fetch("/api/admin/scores/push", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            const json = await res.json();
+            if (!res.ok || json.ok === false) {
+                throw new Error(
+                    (json?.result && (json.result.data || json.result.status)) ||
+                    json?.message ||
+                    res.statusText
+                );
+            }
+            setSnack({
+                open: true,
+                msg: `Pushed ${json.pushedScore} to MDL (source: ${json.source})`,
+                sev: "success",
+            });
+        } catch (e) {
+            setSnack({
+                open: true,
+                msg: `Push failed: ${String(e).slice(0, 300)}`,
+                sev: "error",
+            });
+        }
+    };
+
+    const openMenu = (event, row) => {
+        setMenuAnchor(event.currentTarget);
+        setMenuRow(row);
+    };
+    const closeMenu = () => {
+        setMenuAnchor(null);
+        setMenuRow(null);
+    };
+
+    const openManualDialog = () => {
+        setManualScore("");
+        setManualOpen(true);
+    };
+    const closeManualDialog = () => setManualOpen(false);
+
+    const confirmManualPush = async () => {
+        const val = Number(manualScore);
+        if (!Number.isFinite(val)) {
+            setSnack({ open: true, msg: "Score harus angka.", sev: "warning" });
+            return;
+        }
+        const row = menuRow;
+        closeMenu();
+        closeManualDialog();
+        await pushToMDL({ row, source: "manual", score: val });
+    };
+
     const columns = useMemo(() => [
         {
             field: "user", headerName: "User", flex: 1.2, minWidth: 220,
@@ -101,18 +182,34 @@ export default function ScoresPage() {
             valueFormatter: ({ value }) => value ? new Date(value).toLocaleString() : "-"
         },
         {
-            field: "actions", headerName: "", width: 64,
+            field: "actions", headerName: "", width: 120,
             renderCell: (p) => (
-                <Tooltip title="Raw JSON detail">
-                    <IconButton
-                        size="small"
-                        href={`/api/scores/${encodeURIComponent(p.row.userId)}?eventTag=${encodeURIComponent(p.row.eventTag)}&elearningId=${encodeURIComponent(p.row.elearningId)}${p.row.elearningType ? `&elearningType=${encodeURIComponent(p.row.elearningType)}` : ""}`}
-                        target="_blank"
-                        rel="noreferrer"
-                    >
-                        <OpenInNewIcon fontSize="small" />
-                    </IconButton>
-                </Tooltip>
+                <Stack direction="row" spacing={0.5}>
+                    <Tooltip title="Raw JSON detail">
+                        <IconButton
+                            size="small"
+                            href={`/api/scores/${encodeURIComponent(p.row.userId)}?eventTag=${encodeURIComponent(p.row.eventTag)}&elearningId=${encodeURIComponent(p.row.elearningId)}${p.row.elearningType ? `&elearningType=${encodeURIComponent(p.row.elearningType)}` : ""}`}
+                            target="_blank"
+                            rel="noreferrer"
+                        >
+                            <OpenInNewIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+
+                    {/* Quick push (Best) */}
+                    <Tooltip title="Push best score to MDL">
+                        <IconButton size="small" onClick={() => pushToMDL({ row: p.row, source: "best" })}>
+                            <CloudUploadIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+
+                    {/* More menu: choose Latest / Manual */}
+                    <Tooltip title="More push options">
+                        <IconButton size="small" onClick={(e) => openMenu(e, p.row)}>
+                            <MoreVertIcon fontSize="small" />
+                        </IconButton>
+                    </Tooltip>
+                </Stack>
             )
         },
     ], []);
@@ -188,6 +285,72 @@ export default function ScoresPage() {
                     sortingMode="client"
                 />
             </div>
+
+            {/* More menu */}
+            <Menu
+                anchorEl={menuAnchor}
+                open={Boolean(menuAnchor)}
+                onClose={closeMenu}
+                anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+            >
+                <MenuItem
+                    onClick={async () => {
+                        const row = menuRow;
+                        closeMenu();
+                        await pushToMDL({ row, source: "latest" });
+                    }}
+                >
+                    Push “Latest” score
+                </MenuItem>
+                <MenuItem
+                    onClick={() => {
+                        setManualScore("");
+                        setManualOpen(true);
+                    }}
+                >
+                    Push “Manual…”
+                </MenuItem>
+            </Menu>
+
+            {/* Dialog manual score */}
+            <Dialog open={manualOpen} onClose={closeManualDialog}>
+                <DialogTitle>Push Manual Score</DialogTitle>
+                <DialogContent>
+                    <TextField
+                        autoFocus
+                        margin="dense"
+                        label="Score"
+                        type="number"
+                        fullWidth
+                        variant="outlined"
+                        value={manualScore}
+                        onChange={(e) => setManualScore(e.target.value)}
+                    />
+                    <Typography variant="body2" color="text.secondary" mt={1}>
+                        Nilai ini akan dikirim ke MDL untuk kombinasi user/event/elearning yang dipilih.
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={closeManualDialog}>Batal</Button>
+                    <Button variant="contained" onClick={confirmManualPush}>Push</Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Snackbar */}
+            <Snackbar
+                open={snack.open}
+                autoHideDuration={4000}
+                onClose={() => setSnack(s => ({ ...s, open: false }))}
+                anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+            >
+                <Alert
+                    severity={snack.sev}
+                    onClose={() => setSnack(s => ({ ...s, open: false }))}
+                    variant="filled"
+                >
+                    {snack.msg}
+                </Alert>
+            </Snackbar>
         </Box>
     );
 }

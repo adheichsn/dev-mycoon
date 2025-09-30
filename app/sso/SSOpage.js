@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -8,38 +8,64 @@ import CircularProgress from "@mui/material/CircularProgress";
 export default function SSOPage() {
     const sp = useSearchParams();
     const router = useRouter();
+    const done = useRef(false);
 
     useEffect(() => {
+        if (done.current) return;
+        done.current = true;
+
         const token = sp.get("token");
-        const eventTag = sp.get("event-tag");
-        const elearningId = sp.get("elearning-id");
-        const elearningType = sp.get("elearning-type");
+        const eventTag = sp.get("event-tag") || "";
+        const elearningId = sp.get("elearning-id") || "";
+        const elearningType = sp.get("elearning-type") || "";
         const rawCb = sp.get("callbackUrl") || "/";
-        const callbackUrl = (() => {
-            try {
-                const d = decodeURIComponent(rawCb);
-                return d.startsWith("/") ? d : "/";
-            } catch { return "/"; }
-        })();
+
+        let callbackUrl = "/";
+        try {
+            const d = decodeURIComponent(rawCb);
+            callbackUrl = d.startsWith("/") ? d : "/";
+        } catch { }
 
         if (!token) {
             router.replace("/pages/login?error=missing_token");
             return;
         }
 
-        const maxAge = 60 * 60 * 3;
-        const secure = location.protocol === "https:" ? "Secure; " : "";
-        const set = (k, v) => {
-            if (v == null) return;
-            document.cookie = `${k}=${encodeURIComponent(v)}; Path=/; Max-Age=${maxAge}; ${secure}SameSite=Lax`;
+        // ---- LocalStorage ----
+        try {
+            if (eventTag) localStorage.setItem("event-tag", eventTag);
+            if (elearningId) localStorage.setItem("elearning-id", elearningId);
+            if (elearningType) localStorage.setItem("elearning-type", elearningType);
+            // accessToken biarkan dari flow-mu yang lain
+        } catch { }
+
+        // ---- Cookies (untuk Server Components) ----
+        const maxAgeSecs = 60 * 60 * 3;
+        const isHttps = typeof location !== "undefined" && location.protocol === "https:";
+        const host = typeof location !== "undefined" ? location.hostname : "";
+
+        const IS_PROD_DOMAIN = host.endsWith(".mydigilearn.id");
+        const domainAttr = IS_PROD_DOMAIN ? "; Domain=.mydigilearn.id" : "";
+
+        const sameSite = "Lax";
+
+        const baseAttrs = [
+            "Path=/",
+            `Max-Age=${maxAgeSecs}`,
+            `SameSite=${sameSite}`,
+            isHttps ? "Secure" : "",
+        ].filter(Boolean).join("; ");
+
+        const setCookie = (k, v) => {
+            if (!v) return;
+            document.cookie = `${k}=${encodeURIComponent(v)}; ${baseAttrs}${domainAttr}`;
         };
 
-        set("event-tag", eventTag);
-        set("elearning-id", elearningId);
-        set("elearning-type", elearningType);
-        set("callbackUrl", callbackUrl);
+        setCookie("event-tag", eventTag);
+        setCookie("elearning-id", elearningId);
+        setCookie("elearning-type", elearningType);
 
-        // lanjut sign-in ke NextAuth provider "sso"
+        // lanjutkan login NextAuth dan redirect ke callback
         signIn("sso", { token, redirect: true, callbackUrl });
     }, [sp, router]);
 

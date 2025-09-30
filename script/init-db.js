@@ -51,20 +51,44 @@ CREATE TABLE IF NOT EXISTS users (
     `);
 
     // === user_scores (opsional histori; tanpa elearning_type) ===
-    await connection.execute(`
+await connection.execute(`
 CREATE TABLE IF NOT EXISTS user_scores (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
   event_tag VARCHAR(255),
   elearning_id VARCHAR(64) NOT NULL,
-  elearning_type VARCHAR(64) NULL,
+  elearning_type VARCHAR(64) NOT NULL DEFAULT '',
   score INT NOT NULL,
   timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   UNIQUE KEY uniq_user_evt_eid_etype (user_id, event_tag, elearning_id, elearning_type)
 )
-    `);
+`);
 
+const [usCols] = await connection.query("SHOW COLUMNS FROM user_scores");
+const usCol = Object.fromEntries(usCols.map(c => [c.Field, c]));
+if (!usCol.elearning_type) {
+  await connection.query(`ALTER TABLE user_scores ADD COLUMN elearning_type VARCHAR(64) NOT NULL DEFAULT '' AFTER elearning_id`);
+  console.log("✅ user_scores.elearning_type ditambahkan.");
+} else if (usCol.elearning_type.Null === "YES" || (usCol.elearning_type.Default ?? null) !== "") {
+  await connection.query(`UPDATE user_scores SET elearning_type = '' WHERE elearning_type IS NULL`);
+  await connection.query(`ALTER TABLE user_scores MODIFY COLUMN elearning_type VARCHAR(64) NOT NULL DEFAULT ''`);
+  console.log("✅ user_scores.elearning_type diset NOT NULL DEFAULT ''.");
+}
+const [usIdx] = await connection.query("SHOW INDEX FROM user_scores");
+const hasRightUnique = usIdx.some(i => i.Key_name === "uniq_user_evt_eid_etype" && i.Non_unique === 0);
+if (!hasRightUnique) {
+  const uniques = [...new Set(usIdx.filter(i => i.Non_unique === 0 && i.Key_name !== 'PRIMARY').map(i => i.Key_name))];
+  for (const k of uniques) {
+    await connection.query(`ALTER TABLE user_scores DROP INDEX \`${k}\``);
+    console.log(`ℹ️ Drop unique index '${k}'.`);
+  }
+  await connection.query(`
+    ALTER TABLE user_scores
+    ADD UNIQUE KEY uniq_user_evt_eid_etype (user_id, event_tag, elearning_id, elearning_type)
+  `);
+  console.log("✅ Tambah unique key uniq_user_evt_eid_etype.");
+}
     // 4. seed divisions & witels
     const divisionsData = [
       { name: 'Divisi Telkom Regional 1' },

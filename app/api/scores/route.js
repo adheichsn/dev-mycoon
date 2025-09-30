@@ -1,108 +1,109 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+// app/api/scores/route.js
 import { db } from "@/lib/db";
 
-// GET /api/scores?q=&userId=&eventTag=&elearningId=&elearningType=&page=1&pageSize=20
+export const dynamic = "force-dynamic";
+
+function toInt(v, d = null) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : d;
+}
+
 export async function GET(req) {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== "admin") {
-    return NextResponse.json({ message: "Forbidden" }, { status: 403 });
-  }
-
   const url = new URL(req.url);
-  const q = (url.searchParams.get("q") || "").trim();
-  const userId = url.searchParams.get("userId") || "";
-  const eventTag = url.searchParams.get("eventTag") || "";
-  const elearningId = url.searchParams.get("elearningId") || "";
-  const elearningType = url.searchParams.get("elearningType") || "";
 
-  const page = Math.max(parseInt(url.searchParams.get("page") || "1", 10), 1);
-  const pageSize = Math.min(parseInt(url.searchParams.get("pageSize") || "20", 10), 200);
-  const offset = (page - 1) * pageSize;
+  const q            = url.searchParams.get("q") || "";        // search bebas
+  const userId       = url.searchParams.get("userId") || "";
+  const eventTag     = url.searchParams.get("eventTag") || "";
+  const elearningId  = url.searchParams.get("elearningId") || "";
+  const elearningType= url.searchParams.get("elearningType") || "";
 
-  const where = ["1=1"];
-  const params = [];
+  const page         = Math.max(1, toInt(url.searchParams.get("page"), 1)); // 1-based
+  const pageSize     = Math.min(200, Math.max(1, toInt(url.searchParams.get("pageSize"), 20)));
+  const offset       = (page - 1) * pageSize;
 
-  if (userId)       { where.push("p.user_id = ?"); params.push(userId); }
-  if (eventTag)     { where.push("p.event_tag = ?"); params.push(eventTag); }
-  if (elearningId)  { where.push("p.elearning_id = ?"); params.push(elearningId); }
-  if (elearningType){ where.push("p.elearning_type = ?"); params.push(elearningType); }
+  const conn = await db.getConnection();
+  try {
+    // ----- WHERE -----
+    const where = [];
+    const args  = [];
 
-  // search bebas: user name/email OR eventTag/elearningId/elearningType
-  let searchSql = "";
-  if (q) {
-    searchSql = ` AND (
-      u.name LIKE ? OR u.email LIKE ? OR
-      p.event_tag LIKE ? OR p.elearning_id LIKE ? OR p.elearning_type LIKE ?
-    )`;
-    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
-  }
+    if (userId) { where.push("p.user_id = ?"); args.push(Number(userId)); }
+    if (eventTag) { where.push("p.event_tag LIKE ?"); args.push(`%${eventTag}%`); }
+    if (elearningId) { where.push("p.elearning_id = ?"); args.push(Number(elearningId)); }
+    if (elearningType) { where.push("p.elearning_type = ?"); args.push(elearningType); }
 
-  // total groups
-  const [[{ total } = { total: 0 }]] = await db.query(
-    `
-    SELECT COUNT(*) AS total FROM (
-      SELECT p.user_id, p.event_tag, p.elearning_id, p.elearning_type
-      FROM players p
-      JOIN users u ON u.id = p.user_id
-      WHERE ${where.join(" AND ")} ${searchSql}
-      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
-    ) AS g
-    `,
-    params
-  );
+    // q cari di nama, email, tag, elearning_id/type
+    if (q) {
+      where.push(`(
+        u.name LIKE ? OR u.email LIKE ? OR
+        p.event_tag LIKE ? OR
+        CAST(p.elearning_id AS CHAR) LIKE ? OR
+        IFNULL(p.elearning_type,'') LIKE ?
+      )`);
+      args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    }
 
-  // data
-  const [rows] = await db.query(
-    `
-    SELECT
-      g.user_id AS userId,
-      u.name AS userName,
-      u.email AS userEmail,
-      g.event_tag AS eventTag,
-      g.elearning_id AS elearningId,
-      g.elearning_type AS elearningType,
-      g.last_score AS lastScore,
-      g.attempts,
-      g.avg_score AS avgScore,
-      g.min_score AS minScore,
-      g.max_score AS maxScore,
-      g.last_timestamp AS lastTimestamp
-    FROM (
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+    // ----- TOTAL GROUPS -----
+    const [countRows] = await conn.query(
+      `
+      SELECT COUNT(*) AS total FROM (
+        SELECT 1
+        FROM players p
+        LEFT JOIN users u ON u.id = p.user_id
+        ${whereSql}
+        GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+      ) x
+      `, args
+    );
+    const total = countRows?.[0]?.total || 0;
+
+    // ----- PAGE DATA (agregat) -----
+    const [rows] = await conn.query(
+      `
       SELECT
-        p.user_id,
-        p.event_tag,
-        p.elearning_id,
-        p.elearning_type,
-        COUNT(*) AS attempts,
-        AVG(p.last_score) AS avg_score,
-        MIN(p.last_score) AS min_score,
-        MAX(p.last_score) AS max_score,
-        MAX(p.created_at) AS last_timestamp,
-        (SELECT p2.last_score FROM players p2
-          WHERE p2.user_id = p.user_id
-          AND p2.event_tag = p.event_tag
-          AND p2.elearning_id = p.elearning_id
-          AND ( (p2.elearning_type IS NULL AND p.elearning_type IS NULL) OR p2.elearning_type = p.elearning_type )
-          ORDER BY p2.created_at DESC LIMIT 1
-        ) AS last_score
-      FROM players p
-      JOIN users u ON u.id = p.user_id
-      WHERE ${where.join(" AND ")} ${searchSql}
-      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
-      ORDER BY last_timestamp DESC
-      LIMIT ? OFFSET ?
-    ) AS g
-    JOIN users u ON u.id = g.user_id
-    `,
-    [...params, pageSize, offset]
-  );
+        p.user_id           AS userId,
+        u.name              AS userName,
+        u.email             AS userEmail,
+        p.event_tag         AS eventTag,
+        p.elearning_id      AS elearningId,
+        p.elearning_type    AS elearningType,
 
-  return NextResponse.json({
-    total,
-    page,
-    pageSize,
-    data: rows,
-  });
+        COUNT(*)            AS attempts,
+        AVG(p.last_score)   AS avgScore,
+        MIN(p.last_score)   AS minScore,
+        MAX(p.last_score)   AS maxScore,
+        MAX(p.last_update)  AS lastTimestamp,
+
+        -- skor terakhir berdasarkan waktu update terbaru
+        (
+          SELECT pp.last_score
+          FROM players pp
+          WHERE
+            pp.user_id = p.user_id
+            AND pp.event_tag = p.event_tag
+            AND pp.elearning_id = p.elearning_id
+            AND (pp.elearning_type <=> p.elearning_type)
+          ORDER BY pp.last_update DESC, pp.id DESC
+          LIMIT 1
+        ) AS lastScore
+
+      FROM players p
+      LEFT JOIN users u ON u.id = p.user_id
+      ${whereSql}
+      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+      ORDER BY lastTimestamp DESC
+      LIMIT ? OFFSET ?
+      `,
+      [...args, pageSize, offset]
+    );
+
+    return Response.json({ ok: true, page, pageSize, total, data: rows }, { status: 200 });
+  } catch (e) {
+    console.error("GET /api/scores error:", e);
+    return Response.json({ ok: false, message: "Internal error" }, { status: 500 });
+  } finally {
+    conn.release();
+  }
 }

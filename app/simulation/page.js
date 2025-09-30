@@ -20,7 +20,7 @@ export default async function Page() {
         redirect("/pages/login");
     }
 
-    const jar = cookies();
+    const jar = await cookies();
     const eventTag = jar.get("event-tag")?.value ?? null;
     const elearnId = jar.get("elearning-id")?.value ?? null;
     const elearnType = jar.get("elearning-type")?.value ?? null;

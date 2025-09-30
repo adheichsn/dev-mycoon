@@ -1,38 +1,62 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+// app/api/scores/[userId]/route.js
 import { db } from "@/lib/db";
 
-export async function GET(req, { params }) {
-    const session = await getServerSession(authOptions);
-    if (!session || session.user.role !== "admin") {
-        return NextResponse.json({ message: "Forbidden" }, { status: 403 });
+export const dynamic = "force-dynamic";
+
+export async function GET(_req, { params }) {
+    const userId = Number(params.userId);
+    if (!Number.isFinite(userId)) {
+        return Response.json({ ok: false, message: "Invalid userId" }, { status: 400 });
     }
 
-    const userId = params.userId;
-    const url = new URL(req.url);
-    const eventTag = url.searchParams.get("eventTag");
-    const elearningId = url.searchParams.get("elearningId");
-    const elearningType = url.searchParams.get("elearningType");
+    const url = new URL(_req.url);
+    const eventTag = url.searchParams.get("eventTag") || "";
+    const elearningId = Number(url.searchParams.get("elearningId"));
+    const elearningType = url.searchParams.get("elearningType"); // optional
 
-    if (!userId || !eventTag || !elearningId) {
-        return NextResponse.json({ message: "Missing params" }, { status: 400 });
+    if (!eventTag || !Number.isFinite(elearningId)) {
+        return Response.json({ ok: false, message: "Missing eventTag/elearningId" }, { status: 400 });
     }
 
-    const where = ["p.user_id = ?", "p.event_tag = ?", "p.elearning_id = ?"];
-    const par = [userId, eventTag, elearningId];
-    if (elearningType) { where.push("p.elearning_type = ?"); par.push(elearningType); }
+    const conn = await db.getConnection();
+    try {
+        const [userRows] = await conn.query(`SELECT id, name, email FROM users WHERE id = ?`, [userId]);
+        const user = userRows?.[0] || null;
 
-    const [items] = await db.query(
-        `
-    SELECT p.*, u.name AS userName, u.email AS userEmail
-    FROM players p
-    JOIN users u ON u.id = p.user_id
-    WHERE ${where.join(" AND ")}
-    ORDER BY p.created_at DESC
-    `,
-        par
-    );
+        const [attempts] = await conn.query(
+            `
+      SELECT
+        id,
+        last_score           AS lastScore,
+        game_stage_progress  AS gameStageProgress,
+        target_company_selected AS targetCompanySelected,
+        ivca_company_result  AS ivcaCompanyResult,
+        prospecting_and_profiling_score AS prospectingAndProfilingScore,
+        rapport_score        AS rapportScore,
+        probing_score        AS probingScore,
+        solution_score       AS solutionScore,
+        objection_and_closing_score AS objectionAndClosingScore,
+        scenario_json        AS scenarioJson,
+        last_stage           AS lastStage,
+        last_update          AS lastUpdate
+      FROM players
+      WHERE user_id = ?
+        AND event_tag = ?
+        AND elearning_id = ?
+        AND (elearning_type <=> ?)
+      ORDER BY last_update DESC, id DESC
+      `,
+            [userId, eventTag, elearningId, elearningType ?? null]
+        );
 
-    return NextResponse.json({ items });
+        return Response.json(
+            { ok: true, user, eventTag, elearningId, elearningType: elearningType ?? null, attempts },
+            { status: 200 }
+        );
+    } catch (e) {
+        console.error("GET /api/scores/[userId] error:", e);
+        return Response.json({ ok: false, message: "Internal error" }, { status: 500 });
+    } finally {
+        conn.release();
+    }
 }
