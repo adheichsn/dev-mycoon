@@ -6,36 +6,38 @@ const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
 
 export async function middleware(req) {
     const url = new URL(req.url);
-    const { pathname, searchParams, origin } = url;
+    const { pathname, searchParams } = url;
 
-    // 1) Mirror param SSO -> cookies (overwrite setiap hit)
+    // Mirror param SSO -> cookies
     if (pathname === "/sso") {
         const res = NextResponse.next();
 
-        const set = (name, q) => {
-            const v = searchParams.get(q);
-            if (v) {
-                res.cookies.set(name, v, {
-                    path: "/",
-                    sameSite: "lax",
-                    maxAge: 60 * 60 * 24, // 1 hari; sesuaikan
-                    secure: process.env.NODE_ENV === "production",
-                });
+        const set = (name, ...keys) => {
+            for (const q of keys) {
+                const v = searchParams.get(q);
+                if (v) {
+                    res.cookies.set(name, v, {
+                        path: "/",
+                        sameSite: "lax",
+                        maxAge: 60 * 60 * 24, // 1 hari
+                        secure: process.env.NODE_ENV === "production",
+                    });
+                    break;
+                }
             }
         };
 
-        set("event-tag", "event-tag");
-        set("elearning-id", "elearning-id");
-        set("elearning-type", "elearning-type");
-        set("callbackUrl", "callbackUrl");
+        // Support kebab-case dan snake_case
+        set("event-tag", "event-tag", "event_tag");
+        set("elearning-id", "elearning-id", "elearning_id");
+        set("elearning-type", "elearning-type", "elearning_type");
+        set("callbackUrl", "callbackUrl", "callback_url");
 
-        const cb = searchParams.get("callbackUrl");
-        if (cb && cb.startsWith("/")) {
-            return NextResponse.redirect(new URL(cb, origin), { headers: res.headers });
-        }
+        // Jangan redirect langsung, biarkan SSOPage yang handle
         return res;
     }
 
+    // --- Proteksi route ---
     let token = await getToken({ req, secret });
 
     if (!token) {
@@ -44,14 +46,18 @@ export async function middleware(req) {
             const jwtToken = authHeader.split(" ")[1];
             try {
                 token = jwt.verify(jwtToken, secret);
-            } catch { /* ignore */ }
+            } catch {
+                // ignore
+            }
         }
     }
 
+    // Kalau user belum login dan akses protected routes
     if (!token && (pathname.startsWith("/dashboard") || pathname.startsWith("/simulation"))) {
         return NextResponse.redirect(new URL("/pages/login", req.url));
     }
 
+    // Role check
     if (pathname.startsWith("/dashboard") && token?.role !== "admin") {
         return NextResponse.redirect(new URL("/simulation", req.url));
     }

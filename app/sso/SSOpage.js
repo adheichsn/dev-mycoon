@@ -15,15 +15,18 @@ export default function SSOPage() {
         done.current = true;
 
         const token = sp.get("token");
-        const eventTag = sp.get("event-tag") || "";
-        const elearningId = sp.get("elearning-id") || "";
-        const elearningType = sp.get("elearning-type") || "";
-        const rawCb = sp.get("callbackUrl") || "/";
 
-        let callbackUrl = "/";
+        // Support kebab-case dan snake_case
+        const eventTag = sp.get("event-tag") || sp.get("event_tag") || "";
+        const elearningId = sp.get("elearning-id") || sp.get("elearning_id") || "";
+        const elearningType = sp.get("elearning-type") || sp.get("elearning_type") || "";
+        const rawCb = sp.get("callbackUrl") || sp.get("callback_url") || "";
+
+        // Default callbackUrl kalau kosong
+        let callbackUrl = "/simulation";
         try {
             const d = decodeURIComponent(rawCb);
-            callbackUrl = d.startsWith("/") ? d : "/";
+            callbackUrl = d.startsWith("/") ? d : "/simulation";
         } catch { }
 
         if (!token) {
@@ -36,7 +39,6 @@ export default function SSOPage() {
             if (eventTag) localStorage.setItem("event-tag", eventTag);
             if (elearningId) localStorage.setItem("elearning-id", elearningId);
             if (elearningType) localStorage.setItem("elearning-type", elearningType);
-            // accessToken biarkan dari flow-mu yang lain
         } catch { }
 
         // ---- Cookies (untuk Server Components) ----
@@ -65,7 +67,7 @@ export default function SSOPage() {
         setCookie("elearning-id", elearningId);
         setCookie("elearning-type", elearningType);
 
-        // lanjutkan login NextAuth dan redirect ke callback
+        // Lanjutkan login NextAuth dan redirect ke callback
         signIn("sso", { token, redirect: true, callbackUrl });
     }, [sp, router]);
 
