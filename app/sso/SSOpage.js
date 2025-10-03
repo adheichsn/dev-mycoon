@@ -67,8 +67,26 @@ export default function SSOPage() {
         setCookie("elearning-id", elearningId);
         setCookie("elearning-type", elearningType);
 
-        // Lanjutkan login NextAuth dan redirect ke callback
-        signIn("sso", { token, redirect: true, callbackUrl });
+        // tukar token MDL -> internal token
+        fetch("/app/auth/sso-login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token }),
+        })
+            .then((res) => res.json())
+            .then((data) => {
+                if (!data.success || !data.data?.token) {
+                    throw new Error(data.message || "Gagal SSO");
+                }
+                const internalToken = data.data.token;
+
+                signIn("sso", { token: internalToken, redirect: true, callbackUrl });
+            })
+            .catch((err) => {
+                console.error("SSO exchange error:", err);
+                router.replace("/pages/login?error=sso_failed");
+            });
+
     }, [sp, router]);
 
     return <CircularProgress />;

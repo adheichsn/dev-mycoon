@@ -39,6 +39,7 @@ async function initializeDatabase() {
         gender VARCHAR(20) DEFAULT 'none',
         location VARCHAR(100),
         nik VARCHAR(100),
+        mydigilearn_user_id BIGINT NULL UNIQUE,
         job_position VARCHAR(100),
         trex TEXT,
         reset_token VARCHAR(255),

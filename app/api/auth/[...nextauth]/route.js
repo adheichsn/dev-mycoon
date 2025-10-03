@@ -90,6 +90,7 @@ export const authOptions = {
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
+                token.mydigilearn_user_id = user.mydigilearn_user_id || null;
             } else if (user) {
                 // Login lokal
                 token.id = user.id;
@@ -99,6 +100,7 @@ export const authOptions = {
                 token.profile_picture = user.profile_picture;
                 token.division = user.division;
                 token.witel = user.witel;
+                token.mydigilearn_user_id = user.mydigilearn_user_id || null;
 
                 token.accessToken = jwt.sign(
                     { id: user.id, email: user.email, role: user.role, sub: String(user.id) },
@@ -118,7 +120,8 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture;
             session.user.division = token.division;
             session.user.witel = token.witel;
-            session.user.token = token.accessToken; // <-- akses token utk client (simulation)
+            session.user.token = token.accessToken;
+            session.user.mydigilearn_user_id = token.mydigilearn_user_id || null;
             return session;
         },
 

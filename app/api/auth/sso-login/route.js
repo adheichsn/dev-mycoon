@@ -74,6 +74,101 @@ export async function POST(req) {
   try {
     const body = await req.json();
 
+    const jwtSecret = process.env.NEXTAUTH_SECRET;
+    if (!jwtSecret) {
+      return Response.json({ message: "NEXTAUTH_SECRET belum diset" }, { status: 500 });
+    }
+
+    // === MODE BARU: pakai token MDL ===
+    if (body.token) {
+      let ext;
+      try {
+        ext = jwt.decode(body.token) || {};
+      } catch {
+        return Response.json({ message: "Token MDL tidak valid" }, { status: 400 });
+      }
+
+      const email = trimOrNull(ext.email);
+      const nik = trimOrNull(ext.nik);
+      const name = trimOrNull(ext.name) || "";
+      const gender = mapGender(ext.gender);
+      const mdlUserId = ext.mydigilearn_user_id || null;
+
+      if (!email && !nik) {
+        return Response.json({ message: "Token MDL tidak berisi email maupun NIK" }, { status: 400 });
+      }
+
+      // cari user lokal
+      const [rows] = await db.query(
+        `SELECT * FROM users
+         WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+         LIMIT 1`,
+        [email, email, nik, nik]
+      );
+
+      let user;
+      if (rows.length) {
+        user = rows[0];
+        const updates = [], params = [];
+        if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+        if (!user.nik && nik)       { updates.push("nik = ?");    params.push(nik); }
+        if (!user.email && email)   { updates.push("email = ?");  params.push(email); }
+        if (!user.mydigilearn_user_id && mdlUserId) {
+          updates.push("mydigilearn_user_id = ?");
+          params.push(mdlUserId);
+        }
+        if (updates.length) {
+          params.push(user.id);
+          await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
+          const [ref] = await db.query(`SELECT * FROM users WHERE id = ?`, [user.id]);
+          user = ref[0];
+        }
+      } else {
+        await db.query(
+          `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [name, email, "", "user", 1, gender, nik, mdlUserId]
+        );
+        const [ref] = await db.query(
+          `SELECT * FROM users WHERE email = ? OR nik = ? LIMIT 1`,
+          [email, nik]
+        );
+        user = ref[0];
+      }
+
+      // auto register ke myCoon
+      try {
+        await autoRegisterMyCoon({
+          id: user.id,
+          nik,
+          email,
+          name,
+          gender: toMyCoonGender(ext.gender || user.gender),
+        });
+      } catch (e) {
+        console.error("[myCoon] auto-register error:", e);
+      }
+
+      // buat token internal
+      const internalToken = jwt.sign(
+        {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          mydigilearn_user_id: user.mydigilearn_user_id || null,
+        },
+        jwtSecret,
+        { expiresIn: "3d" }
+      );
+
+      return Response.json({
+        success: true,
+        data: { ...user, token: internalToken },
+      });
+    }
+
+    // username/email/nik + password
     const userIn  = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
     const nikIn   = trimOrNull(body?.nik);
@@ -114,6 +209,7 @@ export async function POST(req) {
     const nik    = trimOrNull(ext.nik);
     const name   = trimOrNull(ext.name) || "";
     const gender = mapGender(ext.gender);
+    const mdlUserId = ext.mydigilearn_user_id || null;
 
     if (!email && !nik) {
       return Response.json({ message: "SSO tidak mengembalikan email maupun NIK" }, { status: 400 });
@@ -133,6 +229,10 @@ export async function POST(req) {
       if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
       if (!user.nik && nik)       { updates.push("nik = ?");    params.push(nik); }
       if (!user.email && email)   { updates.push("email = ?");  params.push(email); }
+      if (!user.mydigilearn_user_id && mdlUserId) {
+        updates.push("mydigilearn_user_id = ?");
+        params.push(mdlUserId);
+      }
       if (updates.length) {
         params.push(user.id);
         await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
@@ -141,9 +241,9 @@ export async function POST(req) {
       }
     } else {
       await db.query(
-        `INSERT INTO users (name, email, password, role, is_sso, gender, nik)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [name, email, "", "user", 1, gender, nik]
+        `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [name, email, "", "user", 1, gender, nik, mdlUserId]
       );
       const [ref] = await db.query(
         `SELECT * FROM users WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL) LIMIT 1`,
@@ -165,13 +265,14 @@ export async function POST(req) {
       console.error("[myCoon] auto-register error:", e);
     }
 
-    const jwtSecret = process.env.NEXTAUTH_SECRET;
-    if (!jwtSecret) {
-      return Response.json({ message: "NEXTAUTH_SECRET belum diset" }, { status: 500 });
-    }
-
     const token = jwt.sign(
-      { id: user.id, email: user.email || null, name: user.name || null, role: user.role || "user" },
+      {
+        id: user.id,
+        email: user.email || null,
+        name: user.name || null,
+        role: user.role || "user",
+        mydigilearn_user_id: user.mydigilearn_user_id || null,
+      },
       jwtSecret,
       { expiresIn: "3d" }
     );
@@ -185,6 +286,7 @@ export async function POST(req) {
         role: user.role || "user",
         nik: user.nik || null,
         gender: user.gender || "none",
+        mydigilearn_user_id: user.mydigilearn_user_id || null,
         token,
       },
     });
