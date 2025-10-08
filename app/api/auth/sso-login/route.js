@@ -101,8 +101,8 @@ export async function POST(req) {
       // cari user lokal
       const [rows] = await db.query(
         `SELECT * FROM users
-         WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-         LIMIT 1`,
+          WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+          LIMIT 1`,
         [email, email, nik, nik]
       );
 
@@ -111,8 +111,8 @@ export async function POST(req) {
         user = rows[0];
         const updates = [], params = [];
         if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
-        if (!user.nik && nik)       { updates.push("nik = ?");    params.push(nik); }
-        if (!user.email && email)   { updates.push("email = ?");  params.push(email); }
+        if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
+        if (!user.email && email) { updates.push("email = ?"); params.push(email); }
         if (!user.mydigilearn_user_id && mdlUserId) {
           updates.push("mydigilearn_user_id = ?");
           params.push(mdlUserId);
@@ -126,7 +126,7 @@ export async function POST(req) {
       } else {
         await db.query(
           `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [name, email, "", "user", 1, gender, nik, mdlUserId]
         );
         const [ref] = await db.query(
@@ -136,15 +136,29 @@ export async function POST(req) {
         user = ref[0];
       }
 
+      console.log("[DEBUG MyCoon Payload]", {
+        id: user?.id,
+        name,
+        nik,
+        email,
+        gender: toMyCoonGender(ext.gender || user.gender),
+      });
       // auto register ke myCoon
       try {
-        await autoRegisterMyCoon({
-          id: user.id,
-          nik,
-          email,
-          name,
-          gender: toMyCoonGender(ext.gender || user.gender),
-        });
+        if (!user?.id || !name) {
+          console.warn("[myCoon] Skip auto-register: id atau name kosong", {
+            id: user?.id,
+            name,
+          });
+        } else {
+          await autoRegisterMyCoon({
+            id: user.id,
+            nik,
+            email,
+            name,
+            gender: toMyCoonGender(ext.gender || user.gender),
+          });
+        }
       } catch (e) {
         console.error("[myCoon] auto-register error:", e);
       }
@@ -169,9 +183,9 @@ export async function POST(req) {
     }
 
     // username/email/nik + password
-    const userIn  = trimOrNull(body?.username);
+    const userIn = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
-    const nikIn   = trimOrNull(body?.nik);
+    const nikIn = trimOrNull(body?.nik);
     const password = body?.password != null ? String(body.password) : null;
 
     const identifier = userIn || emailIn || nikIn || null;
@@ -180,8 +194,8 @@ export async function POST(req) {
     }
 
     const apiBaseUrl = process.env.SSO_API_BASE_URL;
-    const bearer     = process.env.EXTERNAL_API_TOKEN;
-    const ssoKey     = process.env.SSO_SECRET_KEY;
+    const bearer = process.env.EXTERNAL_API_TOKEN;
+    const ssoKey = process.env.SSO_SECRET_KEY;
     if (!apiBaseUrl || !bearer || !ssoKey) {
       return Response.json({ message: "Konfigurasi SSO API tidak lengkap" }, { status: 500 });
     }
@@ -205,9 +219,9 @@ export async function POST(req) {
 
     // sinkron user lokal
     const ext = json?.data || {};
-    const email  = trimOrNull(ext.email);
-    const nik    = trimOrNull(ext.nik);
-    const name   = trimOrNull(ext.name) || "";
+    const email = trimOrNull(ext.email);
+    const nik = trimOrNull(ext.nik);
+    const name = trimOrNull(ext.name) || "";
     const gender = mapGender(ext.gender);
     const mdlUserId = ext.mydigilearn_user_id || null;
 
@@ -227,8 +241,8 @@ export async function POST(req) {
       user = rows[0];
       const updates = [], params = [];
       if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
-      if (!user.nik && nik)       { updates.push("nik = ?");    params.push(nik); }
-      if (!user.email && email)   { updates.push("email = ?");  params.push(email); }
+      if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
+      if (!user.email && email) { updates.push("email = ?"); params.push(email); }
       if (!user.mydigilearn_user_id && mdlUserId) {
         updates.push("mydigilearn_user_id = ?");
         params.push(mdlUserId);
