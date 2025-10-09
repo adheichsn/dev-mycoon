@@ -29,7 +29,7 @@ async function initializeDatabase() {
       CREATE TABLE IF NOT EXISTS users (
         id INT AUTO_INCREMENT PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
-        email VARCHAR(255) NOT NULL UNIQUE,
+        email VARCHAR(255) NULL UNIQUE,
         password VARCHAR(255) NOT NULL,
         role ENUM('user','admin') NOT NULL DEFAULT 'user',
         division_id INT,
@@ -39,7 +39,7 @@ async function initializeDatabase() {
         gender VARCHAR(20) DEFAULT 'none',
         location VARCHAR(100),
         nik VARCHAR(100),
-        mydigilearn_user_id BIGINT NULL UNIQUE,
+        mydigilearn_user_id VARCHAR(64) NULL UNIQUE,
         job_position VARCHAR(100),
         trex TEXT,
         reset_token VARCHAR(255),

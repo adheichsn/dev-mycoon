@@ -32,6 +32,7 @@ export default async function Page() {
         eventTag,
         elearnId,
         elearnType,
+        mydigilearnUserId: session.user.mydigilearn_user_id ?? null,
     };
 
     return (

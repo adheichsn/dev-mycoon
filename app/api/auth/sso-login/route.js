@@ -92,7 +92,12 @@ export async function POST(req) {
       const nik = trimOrNull(ext.nik);
       const name = trimOrNull(ext.name) || "";
       const gender = mapGender(ext.gender);
-      const mdlUserId = ext.mydigilearn_user_id || null;
+
+      // >>> SATU-SATUNYA PERUBAHAN PENTING <<<
+      // Ambil UID dari body (query) dulu, lalu fallback ke claim lama.
+      const mdlUserId =
+        (body?.mydigilearn_user_id ?? body?.["mydigilearn-user-id"]) ??
+        (ext?.mydigilearn_user_id ?? null);
 
       if (!email && !nik) {
         return Response.json({ message: "Token MDL tidak berisi email maupun NIK" }, { status: 400 });
@@ -136,20 +141,10 @@ export async function POST(req) {
         user = ref[0];
       }
 
-      console.log("[DEBUG MyCoon Payload]", {
-        id: user?.id,
-        name,
-        nik,
-        email,
-        gender: toMyCoonGender(ext.gender || user.gender),
-      });
-      // auto register ke myCoon
+      // auto register ke myCoon (best-effort)
       try {
         if (!user?.id || !name) {
-          console.warn("[myCoon] Skip auto-register: id atau name kosong", {
-            id: user?.id,
-            name,
-          });
+          console.warn("[myCoon] Skip auto-register: id atau name kosong", { id: user?.id, name });
         } else {
           await autoRegisterMyCoon({
             id: user.id,
@@ -163,14 +158,14 @@ export async function POST(req) {
         console.error("[myCoon] auto-register error:", e);
       }
 
-      // buat token internal
+      // buat token internal (ikutkan UID)
       const internalToken = jwt.sign(
         {
           id: user.id,
           email: user.email,
           name: user.name,
           role: user.role,
-          mydigilearn_user_id: user.mydigilearn_user_id || null,
+          mydigilearn_user_id: user.mydigilearn_user_id || mdlUserId || null,
         },
         jwtSecret,
         { expiresIn: "3d" }
@@ -182,7 +177,7 @@ export async function POST(req) {
       });
     }
 
-    // username/email/nik + password
+    // === jalur username/email/nik + password (biarkan tetap seperti semula) ===
     const userIn = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
     const nikIn = trimOrNull(body?.nik);
@@ -201,13 +196,7 @@ export async function POST(req) {
     }
 
     const passHex = encryptHex(password, ssoKey);
-
-    const { res, json } = await callMDLWithRetry({
-      apiBaseUrl,
-      bearer,
-      username: identifier,
-      passHex,
-    });
+    const { res, json } = await callMDLWithRetry({ apiBaseUrl, bearer, username: identifier, passHex });
 
     if (!res.ok) {
       const msg = json?.message || "";
@@ -217,7 +206,6 @@ export async function POST(req) {
       return Response.json({ message: friendly }, { status: res.status });
     }
 
-    // sinkron user lokal
     const ext = json?.data || {};
     const email = trimOrNull(ext.email);
     const nik = trimOrNull(ext.nik);
@@ -243,10 +231,7 @@ export async function POST(req) {
       if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
       if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
       if (!user.email && email) { updates.push("email = ?"); params.push(email); }
-      if (!user.mydigilearn_user_id && mdlUserId) {
-        updates.push("mydigilearn_user_id = ?");
-        params.push(mdlUserId);
-      }
+      if (!user.mydigilearn_user_id && mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
       if (updates.length) {
         params.push(user.id);
         await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
@@ -266,7 +251,6 @@ export async function POST(req) {
       user = ref[0];
     }
 
-    // Auto-register ke myCoon pakai users.id
     try {
       await autoRegisterMyCoon({
         id: user.id,

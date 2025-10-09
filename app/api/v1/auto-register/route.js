@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
-const trimOrNull = (v) => (v == null ? null : String(v).trim() || null);
+const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
 const toGender = (v) => {
     const g = String(v || "").toUpperCase();
     if (["FEMALE", "WANITA"].includes(g)) return "FEMALE";
@@ -13,23 +13,19 @@ async function safeUpdateUserById(id, { nik, email, name, gender }) {
     try {
         await db.query(
             `UPDATE users SET
-                nik = COALESCE(?, nik),
-                email = COALESCE(?, email),
-                name = COALESCE(?, name),
-                gender = COALESCE(?, gender)
-            WHERE id = ?`,
+        nik = COALESCE(?, nik),
+        email = COALESCE(?, email),
+        name = COALESCE(?, name),
+        gender = COALESCE(?, gender)
+        WHERE id = ?`,
             [nik, email, name, gender, id]
         );
-        return;
     } catch (e) {
         if (e?.code !== "ER_DUP_ENTRY") throw e;
-
-        // fallback: coba update tanpa email/nik (yang berpotensi bentrok)
         const fields = [];
         const params = [];
         if (name != null) { fields.push("name = ?"); params.push(name); }
         if (gender != null) { fields.push("gender = ?"); params.push(gender); }
-
         if (fields.length) {
             params.push(id);
             await db.query(`UPDATE users SET ${fields.join(", ")} WHERE id = ?`, params);
@@ -39,34 +35,47 @@ async function safeUpdateUserById(id, { nik, email, name, gender }) {
 
 export async function POST(req) {
     try {
-        // 0) Auth sederhana via API key
-        const apiKey = req.headers.get("x-api-key");
-        if (!apiKey || apiKey !== process.env.MYCOON_API_KEY) {
+        const API_KEY = process.env.MYCOON_API_KEY || "";
+        const headerKey = req.headers.get("x-api-key") || "";
+
+        if (!API_KEY || headerKey !== API_KEY) {
             return NextResponse.json({ message: "invalid or missing api key" }, { status: 401 });
         }
 
-        // 1) Ambil & normalisasi input
-        const body = await req.json();
-        const id = Number(body?.id);
+        const body = await req.json().catch(() => ({}));
+
+        // parse id lebih ketat (hindari 0/NaN)
+        const rawId = body?.id;
+        const id = Number.isFinite(+rawId) && +rawId > 0 ? +rawId : null;
+
         const nik = trimOrNull(body?.nik);
         const email = trimOrNull(body?.email);
-        const name = trimOrNull(body?.name);
+        const name = trimOrNull(body?.name); // boleh null kalau user sudah ada
         const gender = toGender(body?.gender);
 
-        if (!id || !name) {
-            return NextResponse.json({ message: "id dan name wajib" }, { status: 400 });
+        // Debug aman (aktifkan dengan SSO_DEBUG=1)
+        if ((process.env.SSO_DEBUG || "") === "1") {
+            console.log("[auto-register] in:", {
+                hasKey: !!headerKey,
+                id, name, email, nik, gender
+            });
         }
 
-        // 2) Cari by ID terlebih dahulu
+        if (!id) {
+            return NextResponse.json({ message: "id wajib & harus angka > 0" }, { status: 400 });
+        }
+
+        // 1) Cari by ID terlebih dahulu
         {
             const [byId] = await db.query(`SELECT id FROM users WHERE id = ? LIMIT 1`, [id]);
             if (byId.length) {
+                // toleransi: kalau name null, tidak memblok; tetap update field lain
                 await safeUpdateUserById(id, { nik, email, name, gender });
                 return NextResponse.json({ user_id: id });
             }
         }
 
-        // 3) Kalau belum ada by ID → cari by email/nik (idempotent dengan unique keys)
+        // 2) Cari by email/nik
         {
             const [byKeys] = await db.query(
                 `SELECT id FROM users
@@ -81,7 +90,11 @@ export async function POST(req) {
             }
         }
 
-        // 4) Tidak ada by ID dan tidak ada by email/nik → INSERT baru dengan id yang diberi
+        // 3) Insert baru — untuk insert, name tetap wajib
+        if (!name) {
+            return NextResponse.json({ message: "name wajib untuk insert baru" }, { status: 400 });
+        }
+
         try {
             await db.query(
                 `INSERT INTO users (id, name, email, password, role, is_sso, gender, nik)
@@ -90,7 +103,7 @@ export async function POST(req) {
             );
             return NextResponse.json({ user_id: id });
         } catch (e) {
-            // Bisa saja ada race: orang lain keburu membuat user yang sama (email/nik) di momen ini
+            // race / duplicate by email/nik
             if (e?.code === "ER_DUP_ENTRY") {
                 const [byKeys2] = await db.query(
                     `SELECT id FROM users
@@ -104,7 +117,6 @@ export async function POST(req) {
                     return NextResponse.json({ user_id: existingId });
                 }
             }
-            // Kalau duplikatnya bukan karena email/nik, atau tetap gagal → lempar error server
             console.error("auto-register insert error:", e);
             return NextResponse.json({ message: "internal error" }, { status: 500 });
         }

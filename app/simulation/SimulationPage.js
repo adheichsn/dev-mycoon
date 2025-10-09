@@ -20,13 +20,16 @@ export default function SimulationPage({
         if (elearnId) localStorage.setItem("elearning-id", elearnId);
         if (elearnType) localStorage.setItem("elearning-type", elearnType);
 
-        // Kalau mau bersihkan cookie setelah dipakai:
-        // fetch('/api/elearning', { method: 'DELETE' }).catch(()=>{});
+        if (mydigilearnUserId) {
+            localStorage.setItem("mydigilearn-user-id", mydigilearnUserId);
+            localStorage.setItem("mydigilearn_user_id", mydigilearnUserId);
+        }
 
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType]);
 
-    const gamePath = "/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html";
+    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
+
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
             {ready ? (

@@ -1,9 +1,11 @@
+// /app/api/auth/[...nextauth]/route.js
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 
+// ---------- LOCAL CREDENTIALS (email/NIK + password) ----------
 const credentialsLocal = CredentialsProvider({
     id: "credentials",
     name: "Credentials",
@@ -12,7 +14,8 @@ const credentialsLocal = CredentialsProvider({
         password: { label: "Password", type: "password" },
     },
     async authorize(credentials) {
-        const input = String(credentials.email || "").trim();
+        const input = String(credentials?.email || "").trim();
+        if (!input) throw new Error("Email/NIK wajib diisi");
 
         const [rows] = await db.query(
             `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
@@ -29,9 +32,10 @@ const credentialsLocal = CredentialsProvider({
 
         if (user.is_sso) throw new Error("Akun SSO. Silakan login via SSO.");
 
-        const ok = await bcrypt.compare(credentials.password || "", user.password || "");
+        const ok = await bcrypt.compare(String(credentials?.password || ""), user.password || "");
         if (!ok) throw new Error("Invalid password");
 
+        // Kembalikan field yang dibutuhkan callbacks
         return {
             id: user.id,
             name: user.name,
@@ -40,39 +44,34 @@ const credentialsLocal = CredentialsProvider({
             profile_picture: user.profile_picture || null,
             division: user.division_name || null,
             witel: user.witel_name || null,
+            mydigilearn_user_id: user.mydigilearn_user_id || null, // <- penting agar konsisten
         };
     },
 });
 
+// ---------- SSO (pakai internal token dari /api/auth/sso-login) ----------
 const credentialsSSO = CredentialsProvider({
     id: "sso",
     name: "SSO",
     credentials: {
         token: { label: "JWT Token", type: "text" },
-        email: { label: "Email", type: "text" },
-        name: { label: "Name", type: "text" },
-        nik: { label: "NIK", type: "text" },
-        role: { label: "Role", type: "text" },
     },
     async authorize(credentials) {
-        if (credentials?.token) {
-            try {
-                const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
-                return {
-                    id: decoded.id,
-                    name: decoded.name,
-                    email: decoded.email,
-                    role: decoded.role,
-                    accessToken: credentials.token,
-                };
-            } catch (e) {
-                throw new Error("Invalid SSO token: " + e.message);
-            }
+        if (!credentials?.token) return null;
+        try {
+            // Verifikasi internal token yang dibuat endpoint sso-login
+            const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
+            return {
+                id: decoded.id,
+                name: decoded.name,
+                email: decoded.email,
+                role: decoded.role,
+                mydigilearn_user_id: decoded.mydigilearn_user_id || null, // <- kunci
+                accessToken: credentials.token, // simpan untuk dipakai di client/API internal
+            };
+        } catch (e) {
+            throw new Error("Invalid SSO token: " + e.message);
         }
-        if (process.env.NODE_ENV !== "production" && credentials.email && credentials.nik) {
-            return { id: credentials.nik, name: credentials.name, email: credentials.email, role: credentials.role || "user" };
-        }
-        return null;
     },
 });
 
@@ -83,49 +82,55 @@ export const authOptions = {
 
     callbacks: {
         async jwt({ token, user }) {
+            // Login via SSO (punya accessToken dari authorize)
             if (user?.accessToken) {
-                // SSO
                 token.accessToken = user.accessToken;
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
                 token.mydigilearn_user_id = user.mydigilearn_user_id || null;
-            } else if (user) {
-                // Login lokal
+                return token;
+            }
+
+            // Login lokal (user ada hanya di saat sign-in pertama kali)
+            if (user) {
                 token.id = user.id;
                 token.name = user.name;
                 token.email = user.email;
                 token.role = user.role;
-                token.profile_picture = user.profile_picture;
-                token.division = user.division;
-                token.witel = user.witel;
+                token.profile_picture = user.profile_picture || null;
+                token.division = user.division || null;
+                token.witel = user.witel || null;
                 token.mydigilearn_user_id = user.mydigilearn_user_id || null;
 
+                // Buat accessToken internal utk dipakai fetch API dari client
                 token.accessToken = jwt.sign(
                     { id: user.id, email: user.email, role: user.role, sub: String(user.id) },
                     process.env.NEXTAUTH_SECRET,
                     { expiresIn: "3d" }
                 );
+                return token;
             }
+
+            // Bukan fase sign-in: kembalikan token apa adanya
             return token;
         },
 
         async session({ session, token }) {
+            // Susun shape session.user yang dipakai app kamu
             session.user = session.user || {};
             session.user.id = token.id;
             session.user.name = token.name;
             session.user.email = token.email;
             session.user.role = token.role;
-            session.user.profile_picture = token.profile_picture;
-            session.user.division = token.division;
-            session.user.witel = token.witel;
-            session.user.token = token.accessToken;
+            session.user.profile_picture = token.profile_picture || null;
+            session.user.division = token.division || null;
+            session.user.witel = token.witel || null;
+            session.user.token = token.accessToken || null; // dipakai client (localStorage)
             session.user.mydigilearn_user_id = token.mydigilearn_user_id || null;
             return session;
         },
-
-        // HAPUS redirect callback server — kita handle redirect di client setelah login.
     },
 
     pages: {
