@@ -8,27 +8,43 @@ export default function SimulationPage({
     eventTag,
     elearnId,
     elearnType,
+    mydigilearnUserId, // <-- TERIMA prop-nya
 }) {
     const [ready, setReady] = useState(false);
 
     useEffect(() => {
-        if (accessToken) localStorage.setItem("access_token", accessToken);
-        if (userId) localStorage.setItem("user_id", String(userId));
-        if (email) localStorage.setItem("user_email", email);
+        try {
+            if (accessToken) localStorage.setItem("access_token", String(accessToken));
+            if (userId) localStorage.setItem("user_id", String(userId));
+            if (email) localStorage.setItem("user_email", String(email));
 
-        if (eventTag) localStorage.setItem("event-tag", eventTag);
-        if (elearnId) localStorage.setItem("elearning-id", elearnId);
-        if (elearnType) localStorage.setItem("elearning-type", elearnType);
+            if (eventTag) localStorage.setItem("event-tag", String(eventTag));
+            if (elearnId) localStorage.setItem("elearning-id", String(elearnId));
+            if (elearnType) localStorage.setItem("elearning-type", String(elearnType));
 
-        if (mydigilearnUserId) {
-            localStorage.setItem("mydigilearn-user-id", mydigilearnUserId);
-            localStorage.setItem("mydigilearn_user_id", mydigilearnUserId);
+            if (mydigilearnUserId) {
+                localStorage.setItem("mydigilearn-user-id", String(mydigilearnUserId));
+                localStorage.setItem("mydigilearn_user_id", String(mydigilearnUserId));
+            }
+        } catch {
+            // ignore storage errors (Safari private mode, etc.)
         }
 
         setReady(true);
-    }, [accessToken, userId, email, eventTag, elearnId, elearnType]);
+    }, [
+        accessToken,
+        userId,
+        email,
+        eventTag,
+        elearnId,
+        elearnType,
+        mydigilearnUserId, // <-- MASUK di deps supaya tidak ReferenceError
+    ]);
 
-    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
+    // pastikan path yang punya spasi/kurung di-encode
+    const gamePath = encodeURI(
+        "/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html"
+    );
 
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
