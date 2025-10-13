@@ -1,6 +1,4 @@
-// app/api/scores/[userId]/route.js
 import { db } from "@/lib/db";
-
 export const dynamic = "force-dynamic";
 
 export async function GET(_req, { params }) {
@@ -11,10 +9,10 @@ export async function GET(_req, { params }) {
 
     const url = new URL(_req.url);
     const eventTag = url.searchParams.get("eventTag") || "";
-    const elearningId = Number(url.searchParams.get("elearningId"));
+    const elearningId = String(url.searchParams.get("elearningId") || "");
     const elearningType = url.searchParams.get("elearningType"); // optional
 
-    if (!eventTag || !Number.isFinite(elearningId)) {
+    if (!eventTag || !elearningId) {
         return Response.json({ ok: false, message: "Missing eventTag/elearningId" }, { status: 400 });
     }
 
@@ -27,18 +25,19 @@ export async function GET(_req, { params }) {
             `
       SELECT
         id,
-        last_score           AS lastScore,
-        game_stage_progress  AS gameStageProgress,
+        mdl_user_id           AS mdlUserId,
+        last_score            AS lastScore,
+        game_stage_progress   AS gameStageProgress,
         target_company_selected AS targetCompanySelected,
-        ivca_company_result  AS ivcaCompanyResult,
+        ivca_company_result   AS ivcaCompanyResult,
         prospecting_and_profiling_score AS prospectingAndProfilingScore,
-        rapport_score        AS rapportScore,
-        probing_score        AS probingScore,
-        solution_score       AS solutionScore,
+        rapport_score         AS rapportScore,
+        probing_score         AS probingScore,
+        solution_score        AS solutionScore,
         objection_and_closing_score AS objectionAndClosingScore,
-        scenario_json        AS scenarioJson,
-        last_stage           AS lastStage,
-        last_update          AS lastUpdate
+        scenario_json         AS scenarioJson,
+        last_stage            AS lastStage,
+        last_update           AS lastUpdate
       FROM players
       WHERE user_id = ?
         AND event_tag = ?

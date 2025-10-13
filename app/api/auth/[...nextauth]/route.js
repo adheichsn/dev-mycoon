@@ -1,9 +1,11 @@
-// /app/api/auth/[...nextauth]/route.js
+// app/api/auth/[...nextauth]/route.js
 import NextAuth from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { db } from "@/lib/db";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+
+const isProd = process.env.NODE_ENV === "production";
 
 // ---------- LOCAL CREDENTIALS (email/NIK + password) ----------
 const credentialsLocal = CredentialsProvider({
@@ -35,7 +37,6 @@ const credentialsLocal = CredentialsProvider({
         const ok = await bcrypt.compare(String(credentials?.password || ""), user.password || "");
         if (!ok) throw new Error("Invalid password");
 
-        // Kembalikan field yang dibutuhkan callbacks
         return {
             id: user.id,
             name: user.name,
@@ -44,7 +45,7 @@ const credentialsLocal = CredentialsProvider({
             profile_picture: user.profile_picture || null,
             division: user.division_name || null,
             witel: user.witel_name || null,
-            mydigilearn_user_id: user.mydigilearn_user_id || null, // <- penting agar konsisten
+            mydigilearn_user_id: user.mydigilearn_user_id || null,
         };
     },
 });
@@ -59,15 +60,14 @@ const credentialsSSO = CredentialsProvider({
     async authorize(credentials) {
         if (!credentials?.token) return null;
         try {
-            // Verifikasi internal token yang dibuat endpoint sso-login
             const decoded = jwt.verify(credentials.token, process.env.NEXTAUTH_SECRET);
             return {
                 id: decoded.id,
                 name: decoded.name,
                 email: decoded.email,
                 role: decoded.role,
-                mydigilearn_user_id: decoded.mydigilearn_user_id || null, // <- kunci
-                accessToken: credentials.token, // simpan untuk dipakai di client/API internal
+                mydigilearn_user_id: decoded.mydigilearn_user_id || null,
+                accessToken: credentials.token,
             };
         } catch (e) {
             throw new Error("Invalid SSO token: " + e.message);
@@ -80,9 +80,31 @@ export const authOptions = {
     secret: process.env.NEXTAUTH_SECRET,
     session: { strategy: "jwt", maxAge: 3 * 24 * 60 * 60 },
 
+    // Penting untuk iframe: cookie harus SameSite=None (di production)
+    cookies: {
+        sessionToken: {
+            name: isProd ? "__Secure-next-auth.session-token" : "next-auth.session-token",
+            options: {
+                httpOnly: true,
+                sameSite: isProd ? "none" : "lax", // dev http tidak boleh "none"
+                secure: isProd,                    // wajib true utk SameSite=None
+                path: "/",
+            },
+        },
+        csrfToken: {
+            name: isProd ? "__Host-next-auth.csrf-token" : "next-auth.csrf-token",
+            options: {
+                sameSite: isProd ? "none" : "lax",
+                secure: isProd,
+                path: "/",
+            },
+        },
+        // Jika kamu memakai cookie lain (state/pkce/callbackUrl), set pola yang sama
+    },
+
     callbacks: {
         async jwt({ token, user }) {
-            // Login via SSO (punya accessToken dari authorize)
+            // Login via SSO
             if (user?.accessToken) {
                 token.accessToken = user.accessToken;
                 token.id = user.id;
@@ -93,7 +115,7 @@ export const authOptions = {
                 return token;
             }
 
-            // Login lokal (user ada hanya di saat sign-in pertama kali)
+            // Login lokal
             if (user) {
                 token.id = user.id;
                 token.name = user.name;
@@ -104,7 +126,6 @@ export const authOptions = {
                 token.witel = user.witel || null;
                 token.mydigilearn_user_id = user.mydigilearn_user_id || null;
 
-                // Buat accessToken internal utk dipakai fetch API dari client
                 token.accessToken = jwt.sign(
                     { id: user.id, email: user.email, role: user.role, sub: String(user.id) },
                     process.env.NEXTAUTH_SECRET,
@@ -113,12 +134,10 @@ export const authOptions = {
                 return token;
             }
 
-            // Bukan fase sign-in: kembalikan token apa adanya
             return token;
         },
 
         async session({ session, token }) {
-            // Susun shape session.user yang dipakai app kamu
             session.user = session.user || {};
             session.user.id = token.id;
             session.user.name = token.name;
@@ -127,7 +146,7 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture || null;
             session.user.division = token.division || null;
             session.user.witel = token.witel || null;
-            session.user.token = token.accessToken || null; // dipakai client (localStorage)
+            session.user.token = token.accessToken || null; // dipakai di client
             session.user.mydigilearn_user_id = token.mydigilearn_user_id || null;
             return session;
         },

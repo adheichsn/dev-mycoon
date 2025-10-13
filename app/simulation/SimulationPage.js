@@ -8,38 +8,52 @@ export default function SimulationPage({
     eventTag,
     elearnId,
     elearnType,
-    mydigilearnUserId, // <-- TERIMA prop-nya
+    mydigilearnUserId,
 }) {
     const [ready, setReady] = useState(false);
 
-    useEffect(() => {
-        try {
-            if (accessToken) localStorage.setItem("access_token", String(accessToken));
-            if (userId) localStorage.setItem("user_id", String(userId));
-            if (email) localStorage.setItem("user_email", String(email));
-
-            if (eventTag) localStorage.setItem("event-tag", String(eventTag));
-            if (elearnId) localStorage.setItem("elearning-id", String(elearnId));
-            if (elearnType) localStorage.setItem("elearning-type", String(elearnType));
-
-            if (mydigilearnUserId) {
-                localStorage.setItem("mydigilearn-user-id", String(mydigilearnUserId));
-                localStorage.setItem("mydigilearn_user_id", String(mydigilearnUserId));
-            }
-        } catch {
-            // ignore storage errors (Safari private mode, etc.)
+    const write = (k, v) => {
+        if (v !== undefined && v !== null && v !== "") {
+            try { localStorage.setItem(k, String(v)); } catch { }
         }
+    };
 
+    // 1) tulis dari props (kalau ada)
+    useEffect(() => {
+        write("access_token", accessToken);
+        write("user_id", userId);
+        write("user_email", email);
+        write("event-tag", eventTag);
+        write("elearning-id", elearnId);
+        write("elearning-type", elearnType);
+        if (mydigilearnUserId) {
+            write("mydigilearn-user-id", mydigilearnUserId);
+            write("mydigilearn_user_id", mydigilearnUserId);
+        }
         setReady(true);
-    }, [
-        accessToken,
-        userId,
-        email,
-        eventTag,
-        elearnId,
-        elearnType,
-        mydigilearnUserId, // <-- MASUK di deps supaya tidak ReferenceError
-    ]);
+    }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
+
+    // 2) fallback: dengar token dari parent MDL via postMessage
+    useEffect(() => {
+        const allowed = new Set(["https://mydigilearn.id", "https://www.mydigilearn.id"]);
+        const handler = (e) => {
+            if (!allowed.has(e.origin)) return;
+            const d = e.data || {};
+            write("access_token", d.accessToken);
+            write("user_id", d.userId);
+            write("user_email", d.email);
+            write("event-tag", d.eventTag);
+            write("elearning-id", d.elearnId);
+            write("elearning-type", d.elearnType);
+            if (d.mydigilearnUserId) {
+                write("mydigilearn-user-id", d.mydigilearnUserId);
+                write("mydigilearn_user_id", d.mydigilearnUserId);
+            }
+            setReady(true);
+        };
+        window.addEventListener("message", handler);
+        return () => window.removeEventListener("message", handler);
+    }, []);
 
     // pastikan path yang punya spasi/kurung di-encode
     const gamePath = encodeURI(
@@ -53,6 +67,7 @@ export default function SimulationPage({
                     src={gamePath}
                     className="absolute top-0 left-0 w-full h-full border-none"
                     allow="fullscreen"
+                    allowFullScreen
                     title="Unity WebGL Fullscreen"
                 />
             ) : (

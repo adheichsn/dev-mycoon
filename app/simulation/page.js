@@ -3,7 +3,7 @@ import Navbar from "../components/Navbar";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { headers, cookies } from "next/headers";
 import SimulationPage from "./SimulationPage";
 
 export const metadata = {
@@ -14,25 +14,38 @@ export const metadata = {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export default async function Page() {
+const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
+
+export default async function Page({ searchParams }) {
+    // deteksi embed mode dari header & query
+    const hdrs = headers();
+    const referer = hdrs.get("referer") || "";
+    const origin = hdrs.get("origin") || "";
+    const secFetchSite = hdrs.get("sec-fetch-site") || "";
+    const fromMDL = MDL.some((o) => referer.startsWith(o) || origin === o);
+    const embedMode =
+        fromMDL || searchParams?.embed === "1" || secFetchSite === "cross-site";
+
     const session = await getServerSession(authOptions);
-    if (!session || session.user.role !== "user") {
+
+    // kalau bukan embed mode → tetap redirect ketat
+    if ((!session || session.user.role !== "user") && !embedMode) {
         redirect("/pages/login");
     }
 
-    const jar = await cookies();
+    const jar = cookies();
     const eventTag = jar.get("event-tag")?.value ?? null;
     const elearnId = jar.get("elearning-id")?.value ?? null;
     const elearnType = jar.get("elearning-type")?.value ?? null;
 
     const props = {
-        accessToken: session.user.token ?? null,
-        userId: String(session.user.id ?? ""),
-        email: session.user.email ?? null,
+        accessToken: session?.user?.token ?? null,
+        userId: session?.user?.id ? String(session.user.id) : null,
+        email: session?.user?.email ?? null,
         eventTag,
         elearnId,
         elearnType,
-        mydigilearnUserId: session.user.mydigilearn_user_id ?? null,
+        mydigilearnUserId: session?.user?.mydigilearn_user_id ?? null,
     };
 
     return (

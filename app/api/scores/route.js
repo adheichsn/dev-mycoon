@@ -1,6 +1,4 @@
-// app/api/scores/route.js
 import { db } from "@/lib/db";
-
 export const dynamic = "force-dynamic";
 
 function toInt(v, d = null) {
@@ -11,28 +9,24 @@ function toInt(v, d = null) {
 export async function GET(req) {
   const url = new URL(req.url);
 
-  const q            = url.searchParams.get("q") || "";        // search bebas
-  const userId       = url.searchParams.get("userId") || "";
-  const eventTag     = url.searchParams.get("eventTag") || "";
-  const elearningId  = url.searchParams.get("elearningId") || "";
-  const elearningType= url.searchParams.get("elearningType") || "";
+  const q = url.searchParams.get("q") || "";
+  const userId = url.searchParams.get("userId") || "";
+  const eventTag = url.searchParams.get("eventTag") || "";
+  const elearningId = url.searchParams.get("elearningId") || "";
+  const elearningType = url.searchParams.get("elearningType") || "";
 
-  const page         = Math.max(1, toInt(url.searchParams.get("page"), 1)); // 1-based
-  const pageSize     = Math.min(200, Math.max(1, toInt(url.searchParams.get("pageSize"), 20)));
-  const offset       = (page - 1) * pageSize;
+  const page = Math.max(1, toInt(url.searchParams.get("page"), 1));
+  const pageSize = Math.min(200, Math.max(1, toInt(url.searchParams.get("pageSize"), 20)));
+  const offset = (page - 1) * pageSize;
 
   const conn = await db.getConnection();
   try {
-    // ----- WHERE -----
-    const where = [];
-    const args  = [];
-
+    const where = [], args = [];
     if (userId) { where.push("p.user_id = ?"); args.push(Number(userId)); }
     if (eventTag) { where.push("p.event_tag LIKE ?"); args.push(`%${eventTag}%`); }
-    if (elearningId) { where.push("p.elearning_id = ?"); args.push(Number(elearningId)); }
+    if (elearningId) { where.push("p.elearning_id = ?"); args.push(String(elearningId)); }
     if (elearningType) { where.push("p.elearning_type = ?"); args.push(elearningType); }
 
-    // q cari di nama, email, tag, elearning_id/type
     if (q) {
       where.push(`(
         u.name LIKE ? OR u.email LIKE ? OR
@@ -45,7 +39,6 @@ export async function GET(req) {
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
-    // ----- TOTAL GROUPS -----
     const [countRows] = await conn.query(
       `
       SELECT COUNT(*) AS total FROM (
@@ -59,7 +52,6 @@ export async function GET(req) {
     );
     const total = countRows?.[0]?.total || 0;
 
-    // ----- PAGE DATA (agregat) -----
     const [rows] = await conn.query(
       `
       SELECT
@@ -69,14 +61,11 @@ export async function GET(req) {
         p.event_tag         AS eventTag,
         p.elearning_id      AS elearningId,
         p.elearning_type    AS elearningType,
-
         COUNT(*)            AS attempts,
         AVG(p.last_score)   AS avgScore,
         MIN(p.last_score)   AS minScore,
         MAX(p.last_score)   AS maxScore,
         MAX(p.last_update)  AS lastTimestamp,
-
-        -- skor terakhir berdasarkan waktu update terbaru
         (
           SELECT pp.last_score
           FROM players pp
@@ -88,7 +77,6 @@ export async function GET(req) {
           ORDER BY pp.last_update DESC, pp.id DESC
           LIMIT 1
         ) AS lastScore
-
       FROM players p
       LEFT JOIN users u ON u.id = p.user_id
       ${whereSql}
