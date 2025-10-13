@@ -3,16 +3,34 @@ import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 
 const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
-
-const MDL_ORIGINS = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 const isProd = process.env.NODE_ENV === "production";
 
-function isFromMDL(req, url) {
+const EXTRA = (process.env.EXTRA_IFRAME_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+const MDL_ORIGINS = [
+    "https://mydigilearn.id",
+    "https://www.mydigilearn.id",
+    "https://*.mydigilearn.id", // <-- ini yang bikin semua subdomain MDL boleh embed
+    ...EXTRA,
+];
+
+function isFromAllowedParent(req, url) {
     const referer = req.headers.get("referer") || "";
     const origin = req.headers.get("origin") || "";
-    const byRef = MDL_ORIGINS.some((o) => referer.startsWith(o));
-    const byOri = MDL_ORIGINS.includes(origin);
-    const byFlag = url.searchParams.get("embed") === "1";
+    const allow = (val) =>
+        MDL_ORIGINS.some((o) => {
+            if (o.includes("*.")) {
+                const base = o.replace("https://*.", "");
+                return val.startsWith("https://") && (new URL(val).host === base || new URL(val).host.endsWith("." + base));
+            }
+            return val.startsWith(o);
+        });
+    const byRef = referer && allow(referer);
+    const byOri = origin && allow(origin);
+    const byFlag = url.searchParams.get("embed") === "1"; // saklar manual
     return byRef || byOri || byFlag;
 }
 
@@ -20,11 +38,10 @@ export async function middleware(req) {
     const url = new URL(req.url);
     const { pathname, searchParams } = url;
 
-    // response dasar
     const res = NextResponse.next();
 
+    // ---- Security headers pusat di sini ----
     res.headers.delete("X-Frame-Options");
-
     res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
     res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
     res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
@@ -36,6 +53,7 @@ export async function middleware(req) {
         pathname.startsWith("/api/auth") ||
         pathname.startsWith("/pages/login");
 
+    // Non-sensitif → boleh di-iframe oleh MDL (dan EXTRA origins kalau ada)
     const csp = isSensitive
         ? `frame-ancestors 'self'`
         : `frame-ancestors 'self' ${allowList}`;
@@ -43,65 +61,47 @@ export async function middleware(req) {
     res.headers.set("Content-Security-Policy", csp);
     res.headers.set("Permissions-Policy", `fullscreen=(self ${allowList})`);
 
-    // ---- /sso: mirror query -> cookies ----
+    // ---- /sso: mirror query -> cookies; kalau dari parent allowed, pakai SameSite=None ----
     if (pathname === "/sso") {
-        // kalau datang dari MDL/iframe → pakai SameSite=None supaya terbaca
-        const sameSite = isFromMDL(req, url) ? "none" : "lax";
+        const sameSite = isFromAllowedParent(req, url) ? "none" : "lax";
         const secure = isProd;
 
         const set = (name, ...keys) => {
             for (const q of keys) {
                 const v = searchParams.get(q);
                 if (v) {
-                    res.cookies.set(name, v, {
-                        path: "/",
-                        sameSite,
-                        secure,
-                        maxAge: 60 * 60 * 24, // 1 hari
-                    });
+                    res.cookies.set(name, v, { path: "/", sameSite, secure, maxAge: 60 * 60 * 24 });
                     break;
                 }
             }
         };
-
-        // dukung kebab_case & snake_case
         set("event-tag", "event-tag", "event_tag");
         set("elearning-id", "elearning-id", "elearning_id");
         set("elearning-type", "elearning-type", "elearning_type");
         set("callbackUrl", "callbackUrl", "callback_url");
-
         return res;
     }
 
-    // ---- Proteksi route (dengan kelonggaran saat embed mode) ----
+    // ---- Proteksi route dgn kelonggaran saat embed mode ----
     let token = await getToken({ req, secret });
-
     if (!token) {
         const authHeader = req.headers.get("authorization");
         if (authHeader?.startsWith("Bearer ")) {
             const jwtToken = authHeader.split(" ")[1];
-            try {
-                token = jwt.verify(jwtToken, secret);
-            } catch {
-            }
+            try { token = jwt.verify(jwtToken, secret); } catch { }
         }
     }
 
     if (pathname.startsWith("/simulation")) {
-        if (!token && !isFromMDL(req, url)) {
+        if (!token && !isFromAllowedParent(req, url)) {
             return NextResponse.redirect(new URL("/pages/login", req.url));
         }
         return res;
     }
 
-    // /dashboard: tetap ketat
     if (pathname.startsWith("/dashboard")) {
-        if (!token) {
-            return NextResponse.redirect(new URL("/pages/login", req.url));
-        }
-        if (token?.role !== "admin") {
-            return NextResponse.redirect(new URL("/simulation", req.url));
-        }
+        if (!token) return NextResponse.redirect(new URL("/pages/login", req.url));
+        if (token?.role !== "admin") return NextResponse.redirect(new URL("/simulation", req.url));
         return res;
     }
 
