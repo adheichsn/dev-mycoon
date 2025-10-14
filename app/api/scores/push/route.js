@@ -20,6 +20,7 @@ async function pushScoreToMDL({ eventTag, elearningId, elearningType, mdlUserId,
         elearning_id: String(elearningId),
         elearning_type: elearningType || "",
         user_id: mdlUserId,
+        mdl_user_id: mdlUserId,
         score: Number(score) || 0,
     };
 
@@ -45,7 +46,8 @@ export async function POST(req) {
     }
 
     const {
-        userId, eventTag, elearningId, elearningType = "", source = "best", score,
+        userId, eventTag, elearningId, elearningType = "",
+        source = "best", score,
         mdl_user_id, mydigilearn_user_id, "mydigilearn-user-id": mdlUidKebab
     } = await req.json().catch(() => ({}));
 
@@ -70,19 +72,33 @@ export async function POST(req) {
         let finalScore = null;
         if (typeof score === "number") {
             finalScore = score;
-        } else if (source === "latest") {
+        } else if (source === "latest" || source === "computed") {
             const [prow] = await conn.query(
-                `SELECT last_score FROM players
-         WHERE user_id=? AND event_tag=? AND elearning_id=? AND (elearning_type <=> ?)
-         ORDER BY last_update DESC, id DESC LIMIT 1`,
+                `
+        SELECT
+            ${source === "computed"
+                    ? `
+                COALESCE(prospecting_and_profiling_score,0) +
+                COALESCE(rapport_score,0) +
+                COALESCE(probing_score,0) +
+                COALESCE(solution_score,0) +
+                COALESCE(objection_and_closing_score,0)
+                `
+                    : `last_score`
+                } AS last_score
+        FROM players
+        WHERE user_id=? AND event_tag=? AND elearning_id=? AND (elearning_type <=> ?)
+        ORDER BY last_update DESC, id DESC
+        LIMIT 1
+        `,
                 [userId, eventTag, String(elearningId), elearningType || null]
             );
             finalScore = prow?.[0]?.last_score ?? null;
-        } else { // best
+        } else { // "best"
             const [srow] = await conn.query(
                 `SELECT score FROM user_scores
-         WHERE user_id=? AND event_tag=? AND elearning_id=? AND elearning_type=?
-         LIMIT 1`,
+                WHERE user_id=? AND event_tag=? AND elearning_id=? AND elearning_type=?
+                LIMIT 1`,
                 [userId, eventTag, String(elearningId), elearningType || ""]
             );
             finalScore = srow?.[0]?.score ?? null;

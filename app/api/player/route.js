@@ -1,248 +1,230 @@
-import { db } from '@/lib/db';
-import jwt from 'jsonwebtoken';
-import { cookies } from 'next/headers';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/app/api/auth/[...nextauth]/route';
+import { db } from "@/lib/db";
+import { cookies } from "next/headers";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import jwt from "jsonwebtoken";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
-const JWT_SECRET = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
-const MDL_BASE_URL = process.env.MDL_BASE_URL;
+/** ===== ENV (push ke MDL via service token) ===== */
+const API_BASE = process.env.MDL_BASE_URL || process.env.SSO_API_BASE_URL || "";
+const API_TOKEN = process.env.MDL_API_TOKEN || process.env.EXTERNAL_API_TOKEN || "";
+const SECRET = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET || "";
 
-// --- helper: ambil user & token MDL dari session / header ---
-async function getUserAndMdlToken(req) {
-    // App Router: cukup panggil tanpa req/res (kamu sudah benar)
+/** utils */
+const toInt = (v, d = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.trunc(n) : d;
+};
+
+/** kirim skor ke MDL: kirim dua field (user_id & mdl_user_id) */
+async function pushScoreToMDL({ event_tag, elearning_id, elearning_type, mdl_user_id, score }) {
+    if (!API_BASE || !API_TOKEN) return { ok: false, skipped: true, reason: "no_mdl_config" };
+
+    const urls = [
+        `${API_BASE}/external/mycoon/score`,
+        `${API_BASE}/v1/external/mycoon/score`,
+    ];
+
+    const payload = {
+        event_tag,
+        elearning_id: String(elearning_id),
+        elearning_type: elearning_type || "",
+        user_id: mdl_user_id,      // kompat lama
+        mdl_user_id: mdl_user_id,  // requirement baru
+        score: Number(score) || 0,
+    };
+
+    for (const url of urls) {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${API_TOKEN}` },
+            body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && (json?.success === true || json?.status_code === 200)) {
+            return { ok: true, status: res.status, url, data: json };
+        }
+        if (res.status !== 404) return { ok: false, status: res.status, url, data: json };
+    }
+    return { ok: false, status: 404, data: { message: "all paths not found" } };
+}
+
+/** ambil user dari Session atau Authorization: Bearer <internalToken> */
+async function getUserFromSessionOrBearer(req) {
+    // 1) coba session NextAuth (normal)
     const session = await getServerSession(authOptions);
     if (session?.user?.id) {
         return {
             id: Number(session.user.id),
-            email: session.user.email ?? null,
-            mdlToken: session.user.token ?? null, // ini token MDL dari SSO
+            email: session.user.email || null,
+            mdl_uid: session.user.mydigilearn_user_id || null,
         };
     }
 
-    // Fallback: Authorization: Bearer <NextAuth JWT> di header
-    const authHeader = req.headers.get('authorization');
-    if (authHeader?.startsWith('Bearer ')) {
+    // 2) fallback: Authorization: Bearer <internal JWT> (dari /api/auth/sso-login)
+    const auth = req.headers.get("authorization");
+    if (auth?.startsWith("Bearer ")) {
+        const token = auth.slice(7).trim();
         try {
-            const decoded = jwt.verify(authHeader.split(' ')[1], JWT_SECRET);
+            const decoded = jwt.verify(token, SECRET);
             return {
                 id: Number(decoded.id),
-                email: decoded.email ?? null,
-                mdlToken: decoded.token ?? null, // token MDL disimpan di payload.token
+                email: decoded.email || null,
+                mdl_uid: decoded.mydigilearn_user_id || null,
             };
         } catch {
-            /* ignore */
+            // ignore
         }
     }
+
     return null;
 }
 
-// --- helper: kirim skor ke MDL ---
-async function pushScoreToMDL({ token, eventTag, elearningId, elearningType, userId, score }) {
-    if (!token || !MDL_BASE_URL) {
-        return { sent: false, reason: 'missing token or MDL_BASE_URL' };
-    }
-    const url = `${MDL_BASE_URL}/external/mycoon/score`;
-    const payload = {
-        event_tag: eventTag,
-        elearning_id: Number(elearningId),     // MDL minta number
-        elearning_type: elearningType || '',   // pastikan string
-        user_id: Number(userId),
-        score: Number(score) || 0,
-    };
-
-    try {
-        const resp = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(payload),
-        });
-
-        const text = await resp.text();
-        let data; try { data = JSON.parse(text); } catch { data = text; }
-
-        return { sent: resp.ok, status: resp.status, data };
-    } catch (e) {
-        return { sent: false, error: String(e) };
-    }
-}
-
 export async function POST(req) {
-    const connection = await db.getConnection();
-    let inTx = false;
+    /** ===== auth ===== */
+    const user = await getUserFromSessionOrBearer(req);
+    if (!user?.id) {
+        return Response.json({ ok: false, message: "Unauthorized" }, { status: 401 });
+    }
 
+    /** ===== body ===== */
+    const b = await req.json().catch(() => ({}));
+
+    // 5 komponen skor → hitung total
+    const p = toInt(b?.prospectingAndProfilingScore);
+    const r = toInt(b?.rapportScore);
+    const pr = toInt(b?.probingScore);
+    const s = toInt(b?.solutionScore);
+    const o = toInt(b?.objectionAndClosingScore);
+    const computedTotal = p + r + pr + s + o;
+
+    // data tambahan (opsional)
+    const scenario_json = b?.scenarioData ? JSON.stringify(b.scenarioData) : null;
+    const last_stage = b?.lastStage ?? null;
+    const game_stage_progress = b?.gameStageProgress ?? null;
+    const target_company_selected = b?.targetCompanySelected ?? null;
+    const ivca_company_result = b?.ivcaCompanyResult ?? null;
+
+    /** ===== context resolve: body → cookie → last attempt → users table ===== */
+    const jar = cookies();
+    let event_tag = (b?.eventTag ?? jar.get("event-tag")?.value ?? "").trim();
+    let elearning_id = String(b?.elearningId ?? (jar.get("elearning-id")?.value ?? "")).trim();
+    let elearning_type = (b?.elearningType ?? jar.get("elearning-type")?.value ?? "").trim();
+
+    let mdl_user_id =
+        b?.mdl_user_id ??
+        b?.mydigilearn_user_id ??
+        b?.["mydigilearn-user-id"] ??
+        user.mdl_uid ??
+        (jar.get("mydigilearn-user-id")?.value ?? null);
+
+    const conn = await db.getConnection();
     try {
-        // === AUTH ===
-        const user = await getUserAndMdlToken(req);
-        if (!user?.id) {
-            return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-                status: 401, headers: { 'Content-Type': 'application/json' },
-            });
-        }
-
-        const body = await req.json().catch(() => ({}));
-        const {
-            gameStageProgress,
-            targetCompanySelected,
-            ivcaCompanyResult,
-            prospectingAndProfilingScore = 0,
-            rapportScore = 0,
-            probingScore = 0,
-            solutionScore = 0,
-            objectionAndClosingScore = 0,
-
-            lastStage = null,
-            lastScore = null,
-            durationSec = null,
-
-            // override meta jika mau
-            eventTag: eventTagOverride = null,
-            elearningId: elearningIdOverride = null,
-            elearningType: elearningTypeOverride = null,
-
-            journalDatas = [],
-            scenarioData = null,
-            meta = null,
-        } = body || {};
-
-        // === META ELEARNING dari cookie (WAJIB await) atau override dari body ===
-        const c = await cookies();
-        const eventTag = (eventTagOverride ?? c.get('event-tag')?.value ?? '').toString().trim() || null;
-
-        // DB kamu: players.elearning_id = VARCHAR(64) ⟶ simpan sebagai string
-        const elearningIdStr = (elearningIdOverride ?? c.get('elearning-id')?.value ?? '').toString().trim();
-        const elearningIdNum = Number(elearningIdStr); // untuk MDL nanti
-
-        // penting: untuk upsert user_scores, jangan NULL—pakai '' bila kosong
-        const elearningTypeKey = (elearningTypeOverride ?? c.get('elearning-type')?.value ?? '').toString().trim();
-
-        if (!eventTag || !Number.isFinite(elearningIdNum)) {
-            return new Response(JSON.stringify({ error: 'Missing elearning meta (eventTag/elearningId)' }), {
-                status: 400, headers: { 'Content-Type': 'application/json' },
-            });
-        }
-
-        // === validasi user di DB ===
-        const [userRows] = await connection.execute(
-            `SELECT id FROM users WHERE id = ?`, [user.id]
+        // pastikan user ada & ambil UID dari users bila masih belum
+        const [urows] = await conn.query(
+            `SELECT id, mydigilearn_user_id FROM users WHERE id = ? LIMIT 1`,
+            [user.id]
         );
-        if (userRows.length === 0) {
-            return new Response(JSON.stringify({ error: 'User not found' }), {
-                status: 404, headers: { 'Content-Type': 'application/json' },
-            });
+        if (!urows.length) {
+            return Response.json({ ok: false, message: "User not found" }, { status: 404 });
+        }
+        if (!mdl_user_id) mdl_user_id = urows[0].mydigilearn_user_id || null;
+
+        // isi context dari attempt terakhir kalau masih kosong
+        if (!event_tag || !elearning_id) {
+            const [last] = await conn.query(
+                `SELECT event_tag, elearning_id, elearning_type
+           FROM players
+          WHERE user_id = ?
+          ORDER BY last_update DESC, id DESC
+          LIMIT 1`,
+                [user.id]
+            );
+            if (last?.length) {
+                event_tag = event_tag || last[0].event_tag || "";
+                elearning_id = elearning_id || last[0].elearning_id || "";
+                elearning_type = elearning_type || (last[0].elearning_type || "");
+            }
         }
 
-        await connection.beginTransaction();
-        inTx = true;
+        if (!event_tag || !elearning_id) {
+            return Response.json(
+                { ok: false, message: "Missing eventTag/elearningId (no cookie/body/history)" },
+                { status: 400 }
+            );
+        }
 
-        // 1) simpan attempt ke players
-        const [playerResult] = await connection.execute(
+        await conn.beginTransaction();
+
+        /** 1) INSERT attempt ke players (ikut simpan mdl_user_id & last_score = total) */
+        const [ins] = await conn.query(
             `
       INSERT INTO players (
-        user_id,
+        user_id, mdl_user_id,
         event_tag, elearning_id, elearning_type,
         game_stage_progress, target_company_selected, ivca_company_result,
         prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
         scenario_json, last_stage, last_score, last_update
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
       `,
             [
-                user.id,
-                eventTag,               // VARCHAR(255)
-                elearningIdStr,         // VARCHAR(64) ⟵ simpan string
-                elearningTypeKey || null, // players.elearning_type boleh NULL
-                gameStageProgress || null,
-                targetCompanySelected || null,
-                ivcaCompanyResult || null,
-                prospectingAndProfilingScore | 0,
-                rapportScore | 0,
-                probingScore | 0,
-                solutionScore | 0,
-                objectionAndClosingScore | 0,
-                scenarioData ? JSON.stringify(scenarioData) : null,
-                lastStage, lastScore
+                user.id, mdl_user_id,
+                event_tag, elearning_id, elearning_type || null,
+                game_stage_progress, target_company_selected, ivca_company_result,
+                p, r, pr, s, o,
+                scenario_json, last_stage, computedTotal,
             ]
         );
-        const playerId = playerResult.insertId;
+        const playerId = ins.insertId;
 
-        // 2) journals (opsional)
-        if (Array.isArray(journalDatas)) {
-            for (const j of journalDatas) {
-                if (j?.gameStage && j?.content) {
-                    await connection.execute(
-                        `INSERT INTO player_journals (player_id, game_stage, content) VALUES (?, ?, ?)`,
-                        [playerId, j.gameStage, j.content]
-                    );
-                }
-            }
-        }
-
-        // 3) ringkasan skor terbaik → user_scores (UPSERT by unique key)
-        const bestScore =
-            Number(
-                lastScore ??
-                ((prospectingAndProfilingScore | 0) +
-                    (rapportScore | 0) +
-                    (probingScore | 0) +
-                    (solutionScore | 0) +
-                    (objectionAndClosingScore | 0))
-            ) || 0;
-
-        // user_scores.elearning_type kamu kita set NOT NULL DEFAULT '' (lihat migrasi),
-        // maka kirim string ('' kalau kosong) agar ON DUPLICATE KEY bekerja.
-        await connection.execute(
+        /** 2) UPSERT best score */
+        await conn.query(
             `
-            INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
-            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-            ON DUPLICATE KEY UPDATE
-                score = GREATEST(score, VALUES(score)),
-                timestamp = CURRENT_TIMESTAMP
-            `,
-            [user.id, eventTag, elearningIdStr, elearningTypeKey, bestScore]
+      INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
+      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ON DUPLICATE KEY UPDATE
+        score = GREATEST(score, VALUES(score)),
+        timestamp = CURRENT_TIMESTAMP
+      `,
+            [user.id, event_tag, elearning_id, elearning_type || "", computedTotal]
         );
 
-        await connection.commit();
-        inTx = false;
+        await conn.commit();
 
-        // 4) kirim ke MDL (sesuai dokumentasi)
-        const mdlSync = await pushScoreToMDL({
-            token: user.mdlToken,          // dari session NextAuth / JWT
-            eventTag,
-            elearningId: elearningIdNum,   // MDL ingin number
-            elearningType: elearningTypeKey,
-            userId: user.id,
-            score: bestScore,
-        });
-
-        return new Response(JSON.stringify({
-            ok: true,
-            playerId,
-            summary: {
-                userId: user.id,
-                eventTag,
-                elearningId: elearningIdStr,
-                elearningType: elearningTypeKey,
-                bestScore,
-                durationSec,
-                meta
-            },
-            mdlSync, // buat monitoring
-        }), { status: 201, headers: { 'Content-Type': 'application/json' } });
-
-    } catch (err) {
-        if (inTx) {
-            try { await connection.rollback(); } catch { }
+        /** 3) Push ke MDL (jika punya mdl_user_id) */
+        let mdl = null;
+        if (mdl_user_id) {
+            mdl = await pushScoreToMDL({
+                event_tag,
+                elearning_id,
+                elearning_type,
+                mdl_user_id,
+                score: computedTotal,
+            });
         }
-        console.error('❌ Failed to save player:', err);
-        return new Response(JSON.stringify({ error: 'Internal server error' }), {
-            status: 500, headers: { 'Content-Type': 'application/json' },
-        });
+
+        return Response.json(
+            {
+                ok: true,
+                playerId,
+                saved: {
+                    user_id: user.id,
+                    mdl_user_id,
+                    event_tag,
+                    elearning_id,
+                    elearning_type: elearning_type || "",
+                    score: computedTotal,
+                },
+                mdl,
+            },
+            { status: 201 }
+        );
+    } catch (e) {
+        try { await conn.rollback(); } catch { }
+        console.error("POST /api/player error:", e);
+        return Response.json({ ok: false, message: "Internal error" }, { status: 500 });
     } finally {
-        connection.release();
+        conn.release();
     }
 }

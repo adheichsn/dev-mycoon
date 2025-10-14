@@ -19,7 +19,8 @@ async function pushToMDL({ event_tag, elearning_id, elearning_type, mdl_user_id,
         event_tag,
         elearning_id: String(elearning_id),
         elearning_type: elearning_type || "",
-        user_id: mdl_user_id,                      // ← yang dipakai MDL
+        user_id: mdl_user_id,
+        mdl_user_id: mdl_user_id,
         score: Number(score) || 0,
     };
     for (const url of urls) {
@@ -39,9 +40,8 @@ export async function POST(req) {
     const session = await getServerSession(authOptions);
     if (!session?.user) return Response.json({ ok: false, message: "Unauthorized" }, { status: 401 });
 
+    // kita tidak lagi membutuhkan body.score, tapi tetap baca body untuk override UID & context opsional
     const body = await req.json().catch(() => ({}));
-    const score = Number(body?.score);
-    if (!Number.isFinite(score)) return Response.json({ ok: false, message: "Score must be number" }, { status: 400 });
 
     // override MDL UID dari body (opsional)
     const mdlUidOverride =
@@ -61,34 +61,53 @@ export async function POST(req) {
     }
 
     const userId = Number(session.user.id);
-    const mdlUserId = mdlUidOverride || session.user.mydigilearn_user_id || null;
+    const mdlUserId =
+        mdlUidOverride ||
+        session.user.mydigilearn_user_id ||
+        jar.get("mydigilearn-user-id")?.value ||
+        null;
 
     const conn = await db.getConnection();
     try {
-        // 1) simpan attempt ke players (dengan audit mdl_user_id)
-        await conn.query(
+        // 1) Ambil attempt TERBARU & hitung total = penjumlahan 5 komponen
+        const [prow] = await conn.query(
             `
-      INSERT INTO players
-        (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, last_score, last_update)
-      VALUES
-        (?, ?, ?, ?, ?, ?, NOW())
-      `,
-            [userId, mdlUserId, event_tag, elearning_id, elearning_type || null, score]
+            SELECT
+                id,
+                COALESCE(prospecting_and_profiling_score,0) +
+                COALESCE(rapport_score,0) +
+                COALESCE(probing_score,0) +
+                COALESCE(solution_score,0) +
+                COALESCE(objection_and_closing_score,0) AS total_score
+            FROM players
+            WHERE user_id=? AND event_tag=? AND elearning_id=? AND (elearning_type <=> ?)
+            ORDER BY last_update DESC, id DESC
+            LIMIT 1
+            `,
+            [userId, event_tag, elearning_id, elearning_type || null]
         );
 
-        // 2) upsert best score
+        const computedScore = prow?.[0]?.total_score ?? null;
+        if (computedScore == null) {
+            return Response.json({ ok: false, message: "Belum ada attempt di players untuk konteks ini" }, { status: 404 });
+        }
+
+        // 2) (opsional tapi disarankan) sinkronkan last_score di attempt terbaru agar konsisten
+        await conn.query(`UPDATE players SET last_score = ? WHERE id = ?`, [computedScore, prow[0].id]);
+
+        // 3) upsert best score
         await conn.query(
             `
-      INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score)
-      VALUES (?, ?, ?, ?, ?)
-      ON DUPLICATE KEY UPDATE
-        score = GREATEST(score, VALUES(score)),
-        timestamp = CURRENT_TIMESTAMP
-      `,
-            [userId, event_tag, elearning_id, elearning_type || "", score]
+            INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score)
+            VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+            score = GREATEST(score, VALUES(score)),
+            timestamp = CURRENT_TIMESTAMP
+            `,
+            [userId, event_tag, elearning_id, elearning_type || "", computedScore]
         );
 
-        // 3) (opsional) push ke MDL
+        // 4) (opsional) push ke MDL
         let mdl = null;
         if (AUTO_PUSH && mdlUserId) {
             mdl = await pushToMDL({
@@ -96,11 +115,14 @@ export async function POST(req) {
                 elearning_id,
                 elearning_type: elearning_type || "",
                 mdl_user_id: mdlUserId,
-                score,
+                score: computedScore, // kirim hasil penjumlahan
             });
         }
 
-        return Response.json({ ok: true, saved: { score }, mdl, mdl_user_id: mdlUserId }, { status: 200 });
+        return Response.json(
+            { ok: true, saved: { score: computedScore }, mdl, mdl_user_id: mdlUserId },
+            { status: 200 }
+        );
     } catch (e) {
         console.error("POST /api/scores/submit error:", e);
         return Response.json({ ok: false, message: "Internal error" }, { status: 500 });

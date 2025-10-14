@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
     Box, Stack, TextField, Select, MenuItem, Button, Typography,
-    IconButton, Tooltip, Paper, Snackbar, Alert,
-    Menu, Dialog, DialogTitle, DialogContent, DialogActions
+    IconButton, Tooltip, Paper, Snackbar, Alert, Menu, Dialog, DialogTitle,
+    DialogContent, DialogActions
 } from "@mui/material";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
@@ -100,12 +100,13 @@ export default function ScoresPage() {
                 eventTag: row.eventTag,
                 elearningId: row.elearningId,
                 elearningType: row.elearningType || "",
-                source, // "best" | "latest" | "manual"
+                source, // "best" | "latest" | "computed" | "manual"
             };
             if (source === "manual") {
                 payload.score = Number(score);
             }
-            const res = await fetch("/api/admin/scores/push", {
+            // NOTE: endpoint yang benar sesuai server → /api/scores/push
+            const res = await fetch("/api/scores/push", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(payload),
@@ -182,7 +183,7 @@ export default function ScoresPage() {
             valueFormatter: ({ value }) => value ? new Date(value).toLocaleString() : "-"
         },
         {
-            field: "actions", headerName: "", width: 120,
+            field: "actions", headerName: "", width: 140,
             renderCell: (p) => (
                 <Stack direction="row" spacing={0.5}>
                     <Tooltip title="Raw JSON detail">
@@ -203,7 +204,7 @@ export default function ScoresPage() {
                         </IconButton>
                     </Tooltip>
 
-                    {/* More menu: choose Latest / Manual */}
+                    {/* More menu: choose Latest / Computed / Manual */}
                     <Tooltip title="More push options">
                         <IconButton size="small" onClick={(e) => openMenu(e, p.row)}>
                             <MoreVertIcon fontSize="small" />
@@ -301,6 +302,15 @@ export default function ScoresPage() {
                     }}
                 >
                     Push “Latest” score
+                </MenuItem>
+                <MenuItem
+                    onClick={async () => {
+                        const row = menuRow;
+                        closeMenu();
+                        await pushToMDL({ row, source: "computed" });
+                    }}
+                >
+                    Push “Computed (sum components)”
                 </MenuItem>
                 <MenuItem
                     onClick={() => {

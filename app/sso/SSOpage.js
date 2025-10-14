@@ -20,7 +20,7 @@ export default function SSOPage() {
         const elearningType = sp.get("elearning-type") || sp.get("elearning_type") || "";
         const rawCb = sp.get("callbackUrl") || sp.get("callback_url") || "";
 
-        // NEW: ambil UID dari URL (dua format, kebab + snake)
+        // ambil UID dari URL (dua format, kebab + snake)
         const mdlUid =
             sp.get("mydigilearn-user-id") ||
             sp.get("mydigilearn_user_id") ||
@@ -61,7 +61,7 @@ export default function SSOPage() {
         setCookie("event-tag", eventTag);
         setCookie("elearning-id", elearningId);
         setCookie("elearning-type", elearningType);
-
+        setCookie("mydigilearn-user-id", mdlUid);
         // Tukar token MDL -> internal token (NextAuth)
         fetch("/api/auth/sso-login", {
             method: "POST",

@@ -48,7 +48,6 @@ function parentAllowed(pattern, value) {
         // wildcard *.domain.tld
         if (pat.startsWith("*.")) {
             const base = pat.slice(2); // "mydigilearn.id"
-            // allow host yg sama persis atau subdomain-nya
             return u.hostname === base || u.hostname.endsWith("." + base);
         }
 
@@ -65,7 +64,7 @@ function isFromAllowedParent(req, url) {
 
     const byRef = ALLOWED_PARENTS.some((p) => parentAllowed(p, referer));
     const byOri = ALLOWED_PARENTS.some((p) => parentAllowed(p, origin));
-    const byFlag = url.searchParams.get("embed") === "1"; // saklar manual untuk dev
+    const byFlag = url.searchParams.get("embed") === "1";
 
     return byRef || byOri || byFlag;
 }
@@ -118,6 +117,7 @@ export async function middleware(req) {
         set("elearning-id", "elearning-id", "elearning_id");
         set("elearning-type", "elearning-type", "elearning_type");
         set("callbackUrl", "callbackUrl", "callback_url");
+        set("mydigilearn-user-id", "mydigilearn-user-id", "mydigilearn_user_id");
 
         return res;
     }

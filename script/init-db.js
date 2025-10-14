@@ -92,13 +92,11 @@ async function initializeDatabase() {
           .filter(i => i.Non_unique === 0 && i.Key_name !== "PRIMARY")
           .map(i => i.Key_name)
       )];
-
       for (const k of uniques) {
-        if (k === "user_id") continue; // ⚠️ skip index bawaan FK
+        if (k === "user_id") continue; // skip index FK
         await connection.query(`ALTER TABLE user_scores DROP INDEX \`${k}\``);
         console.log(`ℹ️ Drop unique index '${k}'.`);
       }
-
       await connection.query(`
         ALTER TABLE user_scores
         ADD UNIQUE KEY uniq_user_evt_eid_etype (user_id, event_tag, elearning_id, elearning_type)
@@ -116,46 +114,18 @@ async function initializeDatabase() {
     ];
     const witelsData = {
       "Divisi Telkom Regional 1": [
-        "WITEL ACEH",
-        "WITEL SUMUT",
-        "WITEL RIAU",
-        "WITEL SUMBAR JAMBI",
-        "WITEL SUMBAGSEL",
-        "WITEL LAMPUNG BENGKULU"
+        "WITEL ACEH", "WITEL SUMUT", "WITEL RIAU", "WITEL SUMBAR JAMBI", "WITEL SUMBAGSEL", "WITEL LAMPUNG BENGKULU"
       ],
       "Divisi Telkom Regional 2": [
-        "WITEL BANTEN",
-        "WITEL JAKARTA INNER",
-        "WITEL JAKARTA CENTRUM",
-        "WITEL JAKARTA OUTER",
-        "WITEL PRIANGAN BARAT",
-        "WITEL BEKASI KARAWANGAN",
-        "WITEL BANDUNG",
-        "WITEL PRIANGAN TIMUR"
+        "WITEL BANTEN", "WITEL JAKARTA INNER", "WITEL JAKARTA CENTRUM", "WITEL JAKARTA OUTER",
+        "WITEL PRIANGAN BARAT", "WITEL BEKASI KARAWANGAN", "WITEL BANDUNG", "WITEL PRIANGAN TIMUR"
       ],
       "Divisi Telkom Regional 3": [
-        "WITEL SURAMADU",
-        "WITEL JATIM TIMUR",
-        "WITEL JATIM BARAT",
-        "WITEL BALI",
-        "WITEL NUSA TENGGARA",
-        "WITEL SEMARANG JATENG UTARA",
-        "WITEL YOGYA JATENG SELATAN",
-        "WITEL SOLO JATENG TIMUR"
+        "WITEL SURAMADU", "WITEL JATIM TIMUR", "WITEL JATIM BARAT", "WITEL BALI",
+        "WITEL NUSA TENGGARA", "WITEL SEMARANG JATENG UTARA", "WITEL YOGYA JATENG SELATAN", "WITEL SOLO JATENG TIMUR"
       ],
-      "Divisi Telkom Regional 4": [
-        "WITEL BALIKPAPAN",
-        "WITEL KALBAR",
-        "WITEL KALSELTENG",
-        "WITEL KALTIMTARA"
-      ],
-      "Divisi Telkom Regional 5": [
-        "WITEL SULBAGSEL",
-        "WITEL SULBAGTENG",
-        "WITEL SUMALUT",
-        "WITEL PAPUA",
-        "WITEL PAPUA BARAT"
-      ]
+      "Divisi Telkom Regional 4": ["WITEL BALIKPAPAN", "WITEL KALBAR", "WITEL KALSELTENG", "WITEL KALTIMTARA"],
+      "Divisi Telkom Regional 5": ["WITEL SULBAGSEL", "WITEL SULBAGTENG", "WITEL SUMALUT", "WITEL PAPUA", "WITEL PAPUA BARAT"]
     };
 
     for (const division of divisionsData) {
@@ -163,13 +133,10 @@ async function initializeDatabase() {
         `INSERT INTO divisions (name) VALUES (?) ON DUPLICATE KEY UPDATE name = name`,
         [division.name]
       );
-
       const [divisionRows] = await connection.execute(
-        `SELECT id FROM divisions WHERE name = ?`,
-        [division.name]
+        `SELECT id FROM divisions WHERE name = ?`, [division.name]
       );
       const divisionId = divisionRows[0].id;
-
       for (const witel of witelsData[division.name]) {
         const [existing] = await connection.execute(
           `SELECT 1 FROM witels WHERE name = ? AND division_id = ?`,
@@ -223,6 +190,7 @@ async function initializeDatabase() {
       CREATE TABLE IF NOT EXISTS players (
         id INT AUTO_INCREMENT PRIMARY KEY,
         user_id INT NOT NULL,
+        mdl_user_id VARCHAR(64) NULL,
         event_tag VARCHAR(255) NULL,
         elearning_id VARCHAR(64) NULL,
         elearning_type VARCHAR(64) NULL,
@@ -241,9 +209,19 @@ async function initializeDatabase() {
         last_update TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
         INDEX idx_players_user_event (user_id, event_tag),
-        INDEX idx_players_last_update (last_update)
+        INDEX idx_players_last_update (last_update),
+        INDEX idx_players_mdl_uid (mdl_user_id)
       )
     `);
+
+    // === migrate players.mdl_user_id (kalau DB lama belum punya kolom ini) ===
+    const [pCols] = await connection.query("SHOW COLUMNS FROM players");
+    const hasMdlUid = pCols.some(c => c.Field === "mdl_user_id");
+    if (!hasMdlUid) {
+      await connection.query(`ALTER TABLE players ADD COLUMN mdl_user_id VARCHAR(64) NULL AFTER user_id`);
+      await connection.query(`CREATE INDEX idx_players_mdl_uid ON players (mdl_user_id)`);
+      console.log("✅ players.mdl_user_id ditambahkan + index dibuat.");
+    }
 
     // 10. player_journals
     await connection.execute(`
