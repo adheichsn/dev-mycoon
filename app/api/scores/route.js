@@ -21,25 +21,43 @@ export async function GET(req) {
 
   const conn = await db.getConnection();
   try {
-    const where = [
-      `JSON_EXTRACT(COALESCE(p.scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)`
-    ], args = [];
-
-    if (userId)      { where.push("p.user_id = ?"); args.push(Number(userId)); }
-    if (eventTag)    { where.push("COALESCE(p.event_tag,'') LIKE ?"); args.push(`%${eventTag}%`); }
-    if (elearningId) { where.push("COALESCE(p.elearning_id,'') = ?"); args.push(String(elearningId)); }
-    if (elearningType) { where.push("COALESCE(p.elearning_type,'') = ?"); args.push(elearningType); }
+    const where = [], args = [];
+    if (userId) { where.push("p.user_id = ?"); args.push(Number(userId)); }
+    if (eventTag) { where.push("p.event_tag LIKE ?"); args.push(`%${eventTag}%`); }
+    if (elearningId) { where.push("p.elearning_id = ?"); args.push(String(elearningId)); }
+    if (elearningType) { where.push("p.elearning_type = ?"); args.push(elearningType); }
 
     if (q) {
       where.push(`(
         u.name LIKE ? OR u.email LIKE ? OR
-        COALESCE(p.event_tag,'') LIKE ? OR
-        COALESCE(CAST(p.elearning_id AS CHAR), '') LIKE ? OR
-        COALESCE(p.elearning_type,'') LIKE ?
+        p.event_tag LIKE ? OR
+        CAST(p.elearning_id AS CHAR) LIKE ? OR
+        IFNULL(p.elearning_type,'') LIKE ?
       )`);
-      const like = `%${q}%`;
-      args.push(like, like, like, like, like);
+      args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     }
+
+    // --- PEMBENARAN DI SINI ---
+    // Tambahkan kondisi agar data lama tanpa flag tetap kebaca
+    const filterNonPretest = `
+      (
+        JSON_EXTRACT(COALESCE(p.scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
+        OR (
+          (
+            COALESCE(p.prospecting_and_profiling_score,0)
+            + COALESCE(p.rapport_score,0)
+            + COALESCE(p.probing_score,0)
+            + COALESCE(p.solution_score,0)
+            + COALESCE(p.objection_and_closing_score,0)
+          ) > 0
+          OR p.last_score IS NOT NULL
+          OR JSON_EXTRACT(COALESCE(p.scenario_json, JSON_OBJECT()), '$.stages.simulation.finished') IN (true, 1)
+          OR JSON_EXTRACT(COALESCE(p.scenario_json, JSON_OBJECT()), '$.stages.posttest.finished') IN (true, 1)
+        )
+      )
+    `;
+
+    where.push(filterNonPretest);
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
 
@@ -50,10 +68,12 @@ export async function GET(req) {
         FROM players p
         LEFT JOIN users u ON u.id = p.user_id
         ${whereSql}
-        GROUP BY p.user_id, COALESCE(p.event_tag,''), COALESCE(p.elearning_id,''), COALESCE(p.elearning_type,'')
+        GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
       ) x
-      `, args
+      `,
+      args
     );
+
     const total = countRows?.[0]?.total || 0;
 
     const [rows] = await conn.query(
@@ -75,17 +95,16 @@ export async function GET(req) {
           FROM players pp
           WHERE
             pp.user_id = p.user_id
-            AND COALESCE(pp.event_tag,'') = COALESCE(p.event_tag,'')
-            AND COALESCE(pp.elearning_id,'') = COALESCE(p.elearning_id,'')
-            AND COALESCE(pp.elearning_type,'') = COALESCE(p.elearning_type,'')
-            AND JSON_EXTRACT(COALESCE(pp.scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
+            AND pp.event_tag = p.event_tag
+            AND pp.elearning_id = p.elearning_id
+            AND (pp.elearning_type <=> p.elearning_type)
           ORDER BY pp.last_update DESC, pp.id DESC
           LIMIT 1
         ) AS lastScore
       FROM players p
       LEFT JOIN users u ON u.id = p.user_id
       ${whereSql}
-      GROUP BY p.user_id, COALESCE(p.event_tag,''), COALESCE(p.elearning_id,''), COALESCE(p.elearning_type,'')
+      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
       ORDER BY lastTimestamp DESC
       LIMIT ? OFFSET ?
       `,

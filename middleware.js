@@ -12,6 +12,7 @@ const MDL_CORE = [
     "https://mydigilearn.id",
     "https://www.mydigilearn.id",
     "https://*.mydigilearn.id",
+    "https://api.staging.mydigilearn.web.id"
 ];
 
 // MDL dev/staging/preprod (aktif hanya saat non-prod)
