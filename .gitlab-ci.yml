@@ -5,18 +5,15 @@ stages:
 variables:
   IMAGE_NAME: tribeld/gbl-web:$CI_COMMIT_SHORT_SHA
 
-# before_script:
-#   - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
-
 build:
   stage: build
   only:
+    - main
     - development
-  before_script:
-    - cp $ENV .env
+    - staging
+    - demo
   script:
     - docker build -t $IMAGE_NAME .
-    # - docker push $IMAGE_NAME
   tags:
     - gbl-shell
 
@@ -24,7 +21,19 @@ deploy:
   stage: deploy
   only:
     - development
+    - main
+    - staging
+    - demo
   script:
-    - docker service update --image $IMAGE_NAME smarteye_web
+    - >
+      if [ "$CI_COMMIT_REF_NAME" = "development|main" ]; then
+        docker service update --image $IMAGE_NAME smarteye_web;
+      elif [ "$CI_COMMIT_REF_NAME" = "staging" ]; then
+        docker service update --image $IMAGE_NAME smarteye_web_staging;
+      elif [ "$CI_COMMIT_REF_NAME" = "demo" ]; then
+        docker service update --image $IMAGE_NAME smarteye_web_demo;
+      else
+        echo "No matching environment for branch $CI_COMMIT_REF_NAME";
+      fi
   tags:
     - gbl-shell
