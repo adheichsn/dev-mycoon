@@ -28,30 +28,21 @@ const EXTRA = (process.env.EXTRA_IFRAME_ORIGINS || "")
     .filter(Boolean);
 
 // gabungan final
-const ALLOWED_PARENTS = isProd
-    ? [...MDL_CORE, ...EXTRA]
-    : [...MDL_CORE, ...MDL_DEV, ...EXTRA];
+const ALLOWED_PARENTS = isProd ? [...MDL_CORE, ...EXTRA] : [...MDL_CORE, ...MDL_DEV, ...EXTRA];
 
 /** match helper utk referer/origin, support wildcard *.domain  */
 function parentAllowed(pattern, value) {
     if (!value) return false;
     try {
         const u = new URL(value);
-
-        // protokol di pattern
         const proto = pattern.startsWith("https://") ? "https:" : "http:";
         if (u.protocol !== proto) return false;
 
-        // hapus scheme
         const pat = pattern.replace(/^https?:\/\//, "");
-
-        // wildcard *.domain.tld
         if (pat.startsWith("*.")) {
             const base = pat.slice(2); // "mydigilearn.id"
             return u.hostname === base || u.hostname.endsWith("." + base);
         }
-
-        // non-wildcard: cocokkan prefix (termasuk port bila ada)
         return value.startsWith(pattern);
     } catch {
         return false;
@@ -61,11 +52,9 @@ function parentAllowed(pattern, value) {
 function isFromAllowedParent(req, url) {
     const referer = req.headers.get("referer") || "";
     const origin = req.headers.get("origin") || "";
-
     const byRef = ALLOWED_PARENTS.some((p) => parentAllowed(p, referer));
     const byOri = ALLOWED_PARENTS.some((p) => parentAllowed(p, origin));
     const byFlag = url.searchParams.get("embed") === "1";
-
     return byRef || byOri || byFlag;
 }
 
@@ -75,31 +64,21 @@ export async function middleware(req) {
 
     const res = NextResponse.next();
 
-    /** ---------- Security headers (pusat di middleware) ---------- */
-    res.headers.delete("X-Frame-Options"); // jangan biarkan memblok iframe
+    /** ---------- Security headers ---------- */
+    res.headers.delete("X-Frame-Options");
     res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
     res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
     res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     res.headers.set("X-Content-Type-Options", "nosniff");
 
-    // CSP frame-ancestors: blok halaman sensitif, lainnya allow MDL + dev (non-prod)
-    const allowListStr = ALLOWED_PARENTS
-        .concat(!isProd ? ["http://localhost:3000"] : [])
-        .join(" ");
-
-    const isSensitive =
-        pathname.startsWith("/api/auth") ||
-        pathname.startsWith("/pages/login");
-
-    const csp = isSensitive
-        ? `frame-ancestors 'self'`
-        : `frame-ancestors 'self' ${allowListStr}`;
-
+    const allowListStr = ALLOWED_PARENTS.concat(!isProd ? ["http://localhost:3000"] : []).join(" ");
+    const isSensitive = pathname.startsWith("/api/auth") || pathname.startsWith("/pages/login");
+    const csp = isSensitive ? `frame-ancestors 'self'` : `frame-ancestors 'self' ${allowListStr}`;
     res.headers.set("Content-Security-Policy", csp);
     res.headers.set("Permissions-Policy", `fullscreen=(self ${allowListStr})`);
 
-    /** ---------- /sso: mirror query -> cookies ---------- */
+    /** ---------- /sso: mirror query -> cookies + token ---------- */
     if (pathname === "/sso") {
         const sameSite = isFromAllowedParent(req, url) ? "none" : "lax";
         const secure = isProd;
@@ -118,6 +97,36 @@ export async function middleware(req) {
         set("elearning-type", "elearning-type", "elearning_type");
         set("callbackUrl", "callbackUrl", "callback_url");
         set("mydigilearn-user-id", "mydigilearn-user-id", "mydigilearn_user_id");
+
+        // simpan token utk mode embed (dibaca FE → Authorization Bearer)
+        const incomingToken = searchParams.get("token");
+        if (incomingToken) {
+            res.cookies.set("access-token", incomingToken, {
+                path: "/",
+                sameSite,       // "none" bila embed
+                secure,         // wajib true utk "none" di prod
+                maxAge: 60 * 60 // 1 jam
+            });
+        }
+
+        // jika ada callbackUrl, redirect sambil teruskan token/context via query (backup utk dev HTTP)
+        const cb = searchParams.get("callbackUrl") || searchParams.get("callback_url");
+        if (cb) {
+            try {
+                const dest = new URL(cb, url.origin);
+                for (const key of [
+                    "token",
+                    "event-tag", "event_tag",
+                    "elearning-id", "elearning_id",
+                    "elearning-type", "elearning_type",
+                    "mydigilearn-user-id", "mydigilearn_user_id",
+                ]) {
+                    const v = searchParams.get(key);
+                    if (v) dest.searchParams.set(key, v);
+                }
+                return NextResponse.redirect(dest); // tetap di iframe
+            } catch { /* ignore */ }
+        }
 
         return res;
     }
@@ -149,7 +158,6 @@ export async function middleware(req) {
     return res;
 }
 
-// jalankan utk semua dokumen HTML (kecuali aset statis)
 export const config = {
     matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

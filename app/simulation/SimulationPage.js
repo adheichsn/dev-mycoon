@@ -60,6 +60,7 @@ export default function SimulationPage({
 }) {
     const [ready, setReady] = useState(false);
     const [player, setPlayer] = useState(null);
+    const [authToken, setAuthToken] = useState(accessToken || null);
     const iframeRef = useRef(null);
 
     const write = (k, v) => {
@@ -68,8 +69,33 @@ export default function SimulationPage({
         }
     };
 
+    // Resolve token: props → cookie → query → localStorage
     useEffect(() => {
-        write("access_token", accessToken);
+        let tok = accessToken || null;
+
+        if (!tok) {
+            try {
+                const m = document.cookie.match(/(?:^|;\s*)access-token=([^;]+)/);
+                if (m) tok = decodeURIComponent(m[1]);
+            } catch { }
+        }
+        if (!tok) {
+            try {
+                const u = new URL(window.location.href);
+                const qt = u.searchParams.get("token");
+                if (qt) tok = qt;
+            } catch { }
+        }
+        if (!tok) {
+            try {
+                const ls = localStorage.getItem("access_token");
+                if (ls) tok = ls;
+            } catch { }
+        }
+
+        setAuthToken(tok || null);
+
+        write("access_token", tok || accessToken);
         write("user_id", userId);
         write("user_email", email);
         write("event-tag", eventTag);
@@ -82,31 +108,34 @@ export default function SimulationPage({
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
+    // ensure session
     useEffect(() => {
         if (!ready) return;
-        if (!accessToken || !eventTag || !elearnId) return;
+        if (!authToken || !eventTag || !elearnId) return;
         (async () => {
             const url = `/api/event/ensure?event-tag=${encodeURIComponent(eventTag)}&elearning-id=${encodeURIComponent(elearnId)}&elearning-type=${encodeURIComponent(elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(mydigilearnUserId || "")}`;
-            const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
+            const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${authToken}` } });
             const data = await res.json();
             if (data?.session) setPlayer(data.session);
         })();
-    }, [ready, accessToken, eventTag, elearnId, elearnType, mydigilearnUserId]);
+    }, [ready, authToken, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
     const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
-        if (!player?.id || !accessToken) return;
+        const tok = authToken || localStorage.getItem("access_token");
+        if (!player?.id || !tok) return;
         await fetch(`/api/event/stage`, {
             method: "PATCH",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
             body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished: !!finished })
         });
     };
 
     const completeAndReset = async () => {
-        if (!player?.id || !accessToken) return null;
+        const tok = authToken || localStorage.getItem("access_token");
+        if (!player?.id || !tok) return null;
         const res = await fetch(`/api/event/complete`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
             body: JSON.stringify({ player_id: player.id })
         });
         const data = await res.json();
@@ -156,7 +185,7 @@ export default function SimulationPage({
 
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
-    }, [player, accessToken]);
+    }, [player, authToken]);
 
     const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 

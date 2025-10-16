@@ -17,7 +17,7 @@ export const revalidate = 0;
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
 export default async function Page({ searchParams }) {
-    // deteksi embed mode dari header & query
+    // deteksi embed mode
     const hdrs = headers();
     const referer = hdrs.get("referer") || "";
     const origin = hdrs.get("origin") || "";
@@ -34,12 +34,18 @@ export default async function Page({ searchParams }) {
     }
 
     const jar = cookies();
-    const eventTag = jar.get("event-tag")?.value ?? null;
-    const elearnId = jar.get("elearning-id")?.value ?? null;
-    const elearnType = jar.get("elearning-type")?.value ?? null;
+    const cookieAccess = jar.get("access-token")?.value ?? null;
+    const queryAccess = searchParams?.token ?? null;
+
+    const eventTag = jar.get("event-tag")?.value
+        ?? searchParams?.["event-tag"] ?? searchParams?.event_tag ?? null;
+    const elearnId = jar.get("elearning-id")?.value
+        ?? searchParams?.["elearning-id"] ?? searchParams?.elearning_id ?? null;
+    const elearnType = jar.get("elearning-type")?.value
+        ?? searchParams?.["elearning-type"] ?? searchParams?.elearning_type ?? null;
 
     const props = {
-        accessToken: session?.user?.token ?? null,
+        accessToken: session?.user?.token ?? cookieAccess ?? queryAccess ?? null,
         userId: session?.user?.id ? String(session.user.id) : null,
         email: session?.user?.email ?? null,
         eventTag,
