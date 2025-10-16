@@ -76,18 +76,19 @@ export async function POST(req) {
             const [prow] = await conn.query(
                 `
         SELECT
-            ${source === "computed"
+          ${source === "computed"
                     ? `
-                COALESCE(prospecting_and_profiling_score,0) +
-                COALESCE(rapport_score,0) +
-                COALESCE(probing_score,0) +
-                COALESCE(solution_score,0) +
-                COALESCE(objection_and_closing_score,0)
-                `
+            COALESCE(prospecting_and_profiling_score,0) +
+            COALESCE(rapport_score,0) +
+            COALESCE(probing_score,0) +
+            COALESCE(solution_score,0) +
+            COALESCE(objection_and_closing_score,0)
+            `
                     : `last_score`
                 } AS last_score
         FROM players
         WHERE user_id=? AND event_tag=? AND elearning_id=? AND (elearning_type <=> ?)
+          AND JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
         ORDER BY last_update DESC, id DESC
         LIMIT 1
         `,
@@ -97,7 +98,7 @@ export async function POST(req) {
         } else { // "best"
             const [srow] = await conn.query(
                 `SELECT score FROM user_scores
-                WHERE user_id=? AND event_tag=? AND elearning_id=? AND elearning_type=?
+                WHERE user_id=? AND COALESCE(event_tag,'')=? AND COALESCE(elearning_id,'')=? AND COALESCE(elearning_type,'')=?
                 LIMIT 1`,
                 [userId, eventTag, String(elearningId), elearningType || ""]
             );

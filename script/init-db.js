@@ -5,7 +5,6 @@ const { db } = require("../lib/db");
 async function initializeDatabase() {
   const connection = await db.getConnection();
   try {
-    // 1. divisions
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS divisions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -13,7 +12,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 2. witels
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS witels (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -24,7 +22,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 3. users
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS users (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -51,7 +48,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 4. user_scores
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS user_scores (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -65,23 +61,19 @@ async function initializeDatabase() {
       )
     `);
 
-    // === migrate user_scores (elearning_type & unique key) ===
     const [usCols] = await connection.query("SHOW COLUMNS FROM user_scores");
     const usCol = Object.fromEntries(usCols.map(c => [c.Field, c]));
     if (!usCol.elearning_type) {
       await connection.query(
         `ALTER TABLE user_scores ADD COLUMN elearning_type VARCHAR(64) NOT NULL DEFAULT '' AFTER elearning_id`
       );
-      console.log("✅ user_scores.elearning_type ditambahkan.");
     } else if (usCol.elearning_type.Null === "YES" || (usCol.elearning_type.Default ?? null) !== "") {
       await connection.query(`UPDATE user_scores SET elearning_type = '' WHERE elearning_type IS NULL`);
       await connection.query(
         `ALTER TABLE user_scores MODIFY COLUMN elearning_type VARCHAR(64) NOT NULL DEFAULT ''`
       );
-      console.log("✅ user_scores.elearning_type diset NOT NULL DEFAULT ''.");
     }
 
-    // cek index unik
     const [usIdx] = await connection.query("SHOW INDEX FROM user_scores");
     const hasRightUnique = usIdx.some(
       i => i.Key_name === "uniq_user_evt_eid_etype" && i.Non_unique === 0
@@ -93,18 +85,15 @@ async function initializeDatabase() {
           .map(i => i.Key_name)
       )];
       for (const k of uniques) {
-        if (k === "user_id") continue; // skip index FK
+        if (k === "user_id") continue;
         await connection.query(`ALTER TABLE user_scores DROP INDEX \`${k}\``);
-        console.log(`ℹ️ Drop unique index '${k}'.`);
       }
       await connection.query(`
         ALTER TABLE user_scores
         ADD UNIQUE KEY uniq_user_evt_eid_etype (user_id, event_tag, elearning_id, elearning_type)
       `);
-      console.log("✅ Tambah unique key uniq_user_evt_eid_etype.");
     }
 
-    // 5. seed divisions & witels
     const divisionsData = [
       { name: "Divisi Telkom Regional 1" },
       { name: "Divisi Telkom Regional 2" },
@@ -130,8 +119,7 @@ async function initializeDatabase() {
 
     for (const division of divisionsData) {
       await connection.execute(
-        `INSERT INTO divisions (name) VALUES (?) ON DUPLICATE KEY UPDATE name = name`,
-        [division.name]
+        `INSERT INTO divisions (name) VALUES (?) ON DUPLICATE KEY UPDATE name = name`, [division.name]
       );
       const [divisionRows] = await connection.execute(
         `SELECT id FROM divisions WHERE name = ?`, [division.name]
@@ -151,7 +139,6 @@ async function initializeDatabase() {
       }
     }
 
-    // 6. feedback
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS feedback (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -163,7 +150,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 7. badges
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS badges (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -173,7 +159,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 8. user_badges
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS user_badges (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -185,7 +170,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 9. players
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS players (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -194,6 +178,8 @@ async function initializeDatabase() {
         event_tag VARCHAR(255) NULL,
         elearning_id VARCHAR(64) NULL,
         elearning_type VARCHAR(64) NULL,
+        attempt_no INT NOT NULL DEFAULT 1,
+        status ENUM('in_progress','completed') NOT NULL DEFAULT 'in_progress',
         game_stage_progress VARCHAR(50),
         target_company_selected VARCHAR(255),
         ivca_company_result TEXT,
@@ -214,16 +200,46 @@ async function initializeDatabase() {
       )
     `);
 
-    // === migrate players.mdl_user_id (kalau DB lama belum punya kolom ini) ===
     const [pCols] = await connection.query("SHOW COLUMNS FROM players");
-    const hasMdlUid = pCols.some(c => c.Field === "mdl_user_id");
-    if (!hasMdlUid) {
+    const pCol = Object.fromEntries(pCols.map(c => [c.Field, c]));
+
+    if (!pCol.mdl_user_id) {
       await connection.query(`ALTER TABLE players ADD COLUMN mdl_user_id VARCHAR(64) NULL AFTER user_id`);
       await connection.query(`CREATE INDEX idx_players_mdl_uid ON players (mdl_user_id)`);
-      console.log("✅ players.mdl_user_id ditambahkan + index dibuat.");
+    }
+    if (!pCol.attempt_no) {
+      await connection.query(`ALTER TABLE players ADD COLUMN attempt_no INT NOT NULL DEFAULT 1 AFTER elearning_type`);
+    }
+    if (!pCol.status) {
+      await connection.query(`ALTER TABLE players ADD COLUMN status ENUM('in_progress','completed') NOT NULL DEFAULT 'in_progress' AFTER attempt_no`);
     }
 
-    // 10. player_journals
+    await connection.query(`UPDATE players SET attempt_no = 1 WHERE attempt_no IS NULL`);
+
+    try {
+      await connection.query(`
+        UPDATE players p
+        JOIN (
+          SELECT id,
+            ROW_NUMBER() OVER (
+              PARTITION BY user_id, COALESCE(mdl_user_id,''), COALESCE(event_tag,''), COALESCE(elearning_id,''), COALESCE(elearning_type,'')
+              ORDER BY created_at ASC, id ASC
+              ) AS rn
+          FROM players
+        ) x ON x.id = p.id
+        SET p.attempt_no = x.rn
+      `);
+    } catch { }
+
+    const [pIdx] = await connection.query("SHOW INDEX FROM players");
+    const hasUQ = pIdx.some(i => i.Key_name === "uq_players_session" && i.Non_unique === 0);
+    if (!hasUQ) {
+      await connection.query(`
+        ALTER TABLE players
+        ADD UNIQUE KEY uq_players_session (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no)
+      `);
+    }
+
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS player_journals (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -235,7 +251,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 11. scenes
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS scenes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -248,7 +263,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 12. dialogues
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS dialogues (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -259,7 +273,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 13. decisions
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS decisions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -269,7 +282,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 14. decision_options
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS decision_options (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -281,7 +293,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // 15. seed badges
     const [badgeRows] = await connection.query("SELECT COUNT(*) AS count FROM badges");
     if (badgeRows[0].count === 0) {
       await connection.query(`
@@ -292,10 +303,8 @@ async function initializeDatabase() {
           ('Engaged Collaborator', 'Kamu menunjukkan komitmen yang kuat untuk terus bertumbuh.', 'https://iili.io/3bjhTg4.png'),
           ('Learning Advocate', 'Kamu sedang membangun fondasi yang baik.', 'https://iili.io/3bjhI1f.png')
       `);
-      console.log("✅ Data awal badges ditambahkan.");
     }
 
-    // 16. admin default
     const [adminRows] = await connection.execute(
       `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
     );
@@ -306,7 +315,6 @@ async function initializeDatabase() {
          VALUES ('Admin', 'admin@example.com', ?, 'admin')`,
         [hashedPassword]
       );
-      console.log("✅ Akun admin default berhasil dibuat.");
     }
 
     console.log("✅ Inisialisasi database selesai.");

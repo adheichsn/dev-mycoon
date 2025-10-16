@@ -21,20 +21,24 @@ export async function GET(req) {
 
   const conn = await db.getConnection();
   try {
-    const where = [], args = [];
-    if (userId) { where.push("p.user_id = ?"); args.push(Number(userId)); }
-    if (eventTag) { where.push("p.event_tag LIKE ?"); args.push(`%${eventTag}%`); }
-    if (elearningId) { where.push("p.elearning_id = ?"); args.push(String(elearningId)); }
-    if (elearningType) { where.push("p.elearning_type = ?"); args.push(elearningType); }
+    const where = [
+      `JSON_EXTRACT(COALESCE(p.scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)`
+    ], args = [];
+
+    if (userId)      { where.push("p.user_id = ?"); args.push(Number(userId)); }
+    if (eventTag)    { where.push("COALESCE(p.event_tag,'') LIKE ?"); args.push(`%${eventTag}%`); }
+    if (elearningId) { where.push("COALESCE(p.elearning_id,'') = ?"); args.push(String(elearningId)); }
+    if (elearningType) { where.push("COALESCE(p.elearning_type,'') = ?"); args.push(elearningType); }
 
     if (q) {
       where.push(`(
         u.name LIKE ? OR u.email LIKE ? OR
-        p.event_tag LIKE ? OR
-        CAST(p.elearning_id AS CHAR) LIKE ? OR
-        IFNULL(p.elearning_type,'') LIKE ?
+        COALESCE(p.event_tag,'') LIKE ? OR
+        COALESCE(CAST(p.elearning_id AS CHAR), '') LIKE ? OR
+        COALESCE(p.elearning_type,'') LIKE ?
       )`);
-      args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+      const like = `%${q}%`;
+      args.push(like, like, like, like, like);
     }
 
     const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -46,7 +50,7 @@ export async function GET(req) {
         FROM players p
         LEFT JOIN users u ON u.id = p.user_id
         ${whereSql}
-        GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+        GROUP BY p.user_id, COALESCE(p.event_tag,''), COALESCE(p.elearning_id,''), COALESCE(p.elearning_type,'')
       ) x
       `, args
     );
@@ -71,16 +75,17 @@ export async function GET(req) {
           FROM players pp
           WHERE
             pp.user_id = p.user_id
-            AND pp.event_tag = p.event_tag
-            AND pp.elearning_id = p.elearning_id
-            AND (pp.elearning_type <=> p.elearning_type)
+            AND COALESCE(pp.event_tag,'') = COALESCE(p.event_tag,'')
+            AND COALESCE(pp.elearning_id,'') = COALESCE(p.elearning_id,'')
+            AND COALESCE(pp.elearning_type,'') = COALESCE(p.elearning_type,'')
+            AND JSON_EXTRACT(COALESCE(pp.scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
           ORDER BY pp.last_update DESC, pp.id DESC
           LIMIT 1
         ) AS lastScore
       FROM players p
       LEFT JOIN users u ON u.id = p.user_id
       ${whereSql}
-      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+      GROUP BY p.user_id, COALESCE(p.event_tag,''), COALESCE(p.elearning_id,''), COALESCE(p.elearning_type,'')
       ORDER BY lastTimestamp DESC
       LIMIT ? OFFSET ?
       `,

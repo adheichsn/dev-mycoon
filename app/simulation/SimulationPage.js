@@ -1,5 +1,53 @@
+/* eslint-disable react-hooks/exhaustive-deps */
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
+
+const FINISH_WORDS = new Set(["DONE", "END", "FINISH", "FINISHED", "COMPLETE", "COMPLETED"]);
+const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
+const SCORE_KEYS = ["score", "currentScore", "value"];
+const MAX_KEYS = ["maxScore", "total", "max"];
+
+function pick(obj, keys) {
+    for (const k of keys) if (obj && obj[k] != null) return obj[k];
+    return undefined;
+}
+function inferFromType(type) {
+    if (!type || typeof type !== "string") return {};
+    const parts = type.split(/[\s:_-]+/);
+    const upper = parts.map(p => String(p).toUpperCase());
+    const action = upper[upper.length - 1];
+    const stageRaw = upper.slice(0, -1).join("_");
+    const finished = FINISH_WORDS.has(action);
+    const isProgress = PROGRESS_WORDS.has(action);
+    const stage = stageRaw ? stageRaw.toLowerCase() : undefined;
+    return { stage, finished, isProgress, action };
+}
+function normalizeIncoming(data) {
+    let stage = (data.stage || data.Stage || data.scene || data.phase);
+    let finished = data.finished ?? data.isFinished ?? data.done;
+    const inf = inferFromType(data.type);
+    if (!stage && inf.stage) stage = inf.stage;
+    if (finished == null && (inf.finished || inf.isProgress)) finished = !!inf.finished;
+    const score = data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
+    const maxScore = data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
+    const payload = data.payload ?? data.data ?? data.details ?? data;
+    return {
+        stage,
+        finished: !!finished,
+        score: Number.isFinite(score) ? Number(score) : undefined,
+        maxScore: Number.isFinite(maxScore) ? Number(maxScore) : undefined,
+        payload
+    };
+}
+const stageAlias = (s) => {
+    if (!s) return s;
+    const x = String(s).toLowerCase();
+    if (x.startsWith("simulation")) return "simulation";
+    if (x.startsWith("pretest")) return "pretest";
+    if (x.startsWith("posttest")) return "posttest";
+    if (x === "all") return "all";
+    return x;
+};
 
 export default function SimulationPage({
     accessToken,
@@ -11,6 +59,8 @@ export default function SimulationPage({
     mydigilearnUserId,
 }) {
     const [ready, setReady] = useState(false);
+    const [player, setPlayer] = useState(null);
+    const iframeRef = useRef(null);
 
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
@@ -18,7 +68,6 @@ export default function SimulationPage({
         }
     };
 
-    // 1) tulis dari props (kalau ada)
     useEffect(() => {
         write("access_token", accessToken);
         write("user_id", userId);
@@ -33,37 +82,89 @@ export default function SimulationPage({
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
-    // 2) fallback: dengar token dari parent MDL via postMessage
     useEffect(() => {
-        const allowed = new Set(["https://mydigilearn.id", "https://www.mydigilearn.id"]);
-        const handler = (e) => {
-            if (!allowed.has(e.origin)) return;
+        if (!ready) return;
+        if (!accessToken || !eventTag || !elearnId) return;
+        (async () => {
+            const url = `/api/event/ensure?event-tag=${encodeURIComponent(eventTag)}&elearning-id=${encodeURIComponent(elearnId)}&elearning-type=${encodeURIComponent(elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(mydigilearnUserId || "")}`;
+            const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
+            const data = await res.json();
+            if (data?.session) setPlayer(data.session);
+        })();
+    }, [ready, accessToken, eventTag, elearnId, elearnType, mydigilearnUserId]);
+
+    const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
+        if (!player?.id || !accessToken) return;
+        await fetch(`/api/event/stage`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished: !!finished })
+        });
+    };
+
+    const completeAndReset = async () => {
+        if (!player?.id || !accessToken) return null;
+        const res = await fetch(`/api/event/complete`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+            body: JSON.stringify({ player_id: player.id })
+        });
+        const data = await res.json();
+        if (data?.new_session) setPlayer(data.new_session);
+        return data;
+    };
+
+    const tickTimer = useRef(null);
+    const buffered = useRef(null);
+    const sendStageDebounced = (data) => {
+        buffered.current = data;
+        if (tickTimer.current) return;
+        tickTimer.current = setTimeout(async () => {
+            const last = buffered.current;
+            tickTimer.current = null;
+            buffered.current = null;
+            await sendStage(last);
+        }, 700);
+    };
+
+    useEffect(() => {
+        const handler = async (e) => {
             const d = e.data || {};
-            write("access_token", d.accessToken);
-            write("user_id", d.userId);
-            write("user_email", d.email);
-            write("event-tag", d.eventTag);
-            write("elearning-id", d.elearnId);
-            write("elearning-type", d.elearnType);
-            if (d.mydigilearnUserId) {
-                write("mydigilearn-user-id", d.mydigilearnUserId);
-                write("mydigilearn_user_id", d.mydigilearnUserId);
+            const { stage, finished, score, maxScore, payload } = normalizeIncoming(d);
+            if (!stage && !d.type) return;
+
+            const stg = stageAlias(stage);
+
+            if (stg === "all" || String(d.type || "").toUpperCase() === "ALL_DONE") {
+                await completeAndReset();
+                if (iframeRef.current?.contentWindow) {
+                    iframeRef.current.contentWindow.postMessage({ type: "RESET_CONFIRMED" }, "*");
+                }
+                return;
             }
-            setReady(true);
+
+            if (!stg) return;
+
+            const typeUp = String(d.type || "").toUpperCase();
+            const isTick = typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
+            if (!finished && isTick) {
+                return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
+            }
+
+            await sendStage({ stage: stg, score, maxScore, payload, finished });
         };
+
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
-    }, []);
+    }, [player, accessToken]);
 
-    // pastikan path yang punya spasi/kurung di-encode
-    const gamePath = encodeURI(
-        "/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html"
-    );
+    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
             {ready ? (
                 <iframe
+                    ref={iframeRef}
                     src={gamePath}
                     className="absolute top-0 left-0 w-full h-full border-none"
                     allow="fullscreen"
