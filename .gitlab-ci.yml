@@ -28,7 +28,7 @@ deploy:
     - demo
   script:
     - >
-      if [ "$CI_COMMIT_REF_NAME" = "development|main" ]; then
+      if [ "$CI_COMMIT_REF_NAME" = "development" ] || [ "$CI_COMMIT_REF_NAME" = "main" ]; then
         docker service update --image $IMAGE_NAME smarteye_web;
       elif [ "$CI_COMMIT_REF_NAME" = "staging" ]; then
         docker service update --image $IMAGE_NAME smarteye_web-staging;
