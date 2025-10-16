@@ -12,6 +12,8 @@ build:
     - development
     - staging
     - demo
+  before_script:
+    - cp $ENV .env
   script:
     - docker build -t $IMAGE_NAME .
   tags:
