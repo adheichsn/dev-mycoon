@@ -20,7 +20,7 @@ export default function SSOPage() {
         const elearningType = sp.get("elearning-type") || sp.get("elearning_type") || "";
         const rawCb = sp.get("callbackUrl") || sp.get("callback_url") || "";
 
-        // ambil UID dari URL (dua format, kebab + snake)
+        // UID dari URL (kebab/snake)
         const mdlUid =
             sp.get("mydigilearn-user-id") ||
             sp.get("mydigilearn_user_id") ||
@@ -37,31 +37,38 @@ export default function SSOPage() {
             return;
         }
 
-        // simpan context ke localStorage (opsional untuk game)
+        // simpan context ke localStorage (opsional)
         try {
             if (eventTag) localStorage.setItem("event-tag", eventTag);
             if (elearningId) localStorage.setItem("elearning-id", elearningId);
             if (elearningType) localStorage.setItem("elearning-type", elearningType);
+            if (mdlUid) localStorage.setItem("mydigilearn-user-id", mdlUid);
         } catch { }
 
-        // simpan context ke cookie agar kebaca server components
-        const maxAgeSecs = 60 * 60 * 3;
-        const isHttps = typeof location !== "undefined" && location.protocol === "https:";
+        // Cookies untuk server component / game — harus bisa dipakai di iframe
+        const isHttps =
+            typeof location !== "undefined" && location.protocol === "https:";
         const host = typeof location !== "undefined" ? location.hostname : "";
         const IS_PROD_DOMAIN = host.endsWith(".mydigilearn.id");
         const domainAttr = IS_PROD_DOMAIN ? "; Domain=.mydigilearn.id" : "";
+
+        // Pakai SameSite=None; Secure kalau https → penting untuk iframe cross-site
         const baseAttrs = [
             "Path=/",
-            `Max-Age=${maxAgeSecs}`,
-            "SameSite=Lax",
+            `Max-Age=${60 * 60 * 3}`,
+            isHttps ? "SameSite=None" : "SameSite=Lax",
             isHttps ? "Secure" : "",
-        ].filter(Boolean).join("; ");
-        const setCookie = (k, v) => v && (document.cookie = `${k}=${encodeURIComponent(v)}; ${baseAttrs}${domainAttr}`);
+        ]
+            .filter(Boolean)
+            .join("; ");
+        const setCookie = (k, v) =>
+            v && (document.cookie = `${k}=${encodeURIComponent(v)}; ${baseAttrs}${domainAttr}`);
 
         setCookie("event-tag", eventTag);
         setCookie("elearning-id", elearningId);
         setCookie("elearning-type", elearningType);
         setCookie("mydigilearn-user-id", mdlUid);
+
         // Tukar token MDL -> internal token (NextAuth)
         fetch("/api/auth/sso-login", {
             method: "POST",
