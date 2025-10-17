@@ -8,16 +8,16 @@ const toGender = (v) => {
     return "MALE";
 };
 
-// Update aman: kalau kena ER_DUP_ENTRY (email/nik bentrok), kita coba ulang tanpa field unik itu
+// Update aman: kalau kena ER_DUP_ENTRY (email/nik bentrok), ulang tanpa field unik
 async function safeUpdateUserById(id, { nik, email, name, gender }) {
     try {
         await db.query(
             `UPDATE users SET
-        nik = COALESCE(?, nik),
-        email = COALESCE(?, email),
-        name = COALESCE(?, name),
-        gender = COALESCE(?, gender)
-        WHERE id = ?`,
+       nik = COALESCE(?, nik),
+       email = COALESCE(?, email),
+       name = COALESCE(?, name),
+       gender = COALESCE(?, gender)
+       WHERE id = ?`,
             [nik, email, name, gender, id]
         );
     } catch (e) {
@@ -44,43 +44,37 @@ export async function POST(req) {
 
         const body = await req.json().catch(() => ({}));
 
-        // parse id lebih ketat (hindari 0/NaN)
         const rawId = body?.id;
         const id = Number.isFinite(+rawId) && +rawId > 0 ? +rawId : null;
 
         const nik = trimOrNull(body?.nik);
         const email = trimOrNull(body?.email);
-        const name = trimOrNull(body?.name); // boleh null kalau user sudah ada
+        const name = trimOrNull(body?.name);
         const gender = toGender(body?.gender);
 
-        // Debug aman (aktifkan dengan SSO_DEBUG=1)
         if ((process.env.SSO_DEBUG || "") === "1") {
-            console.log("[auto-register] in:", {
-                hasKey: !!headerKey,
-                id, name, email, nik, gender
-            });
+            console.log("[auto-register] in:", { hasKey: !!headerKey, id, name, email, nik, gender });
         }
 
         if (!id) {
             return NextResponse.json({ message: "id wajib & harus angka > 0" }, { status: 400 });
         }
 
-        // 1) Cari by ID terlebih dahulu
+        // 1) by ID
         {
             const [byId] = await db.query(`SELECT id FROM users WHERE id = ? LIMIT 1`, [id]);
             if (byId.length) {
-                // toleransi: kalau name null, tidak memblok; tetap update field lain
                 await safeUpdateUserById(id, { nik, email, name, gender });
                 return NextResponse.json({ user_id: id });
             }
         }
 
-        // 2) Cari by email/nik
+        // 2) by email/nik
         {
             const [byKeys] = await db.query(
                 `SELECT id FROM users
-                WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-                LIMIT 1`,
+         WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+         LIMIT 1`,
                 [email, email, nik, nik]
             );
             if (byKeys.length) {
@@ -90,7 +84,7 @@ export async function POST(req) {
             }
         }
 
-        // 3) Insert baru — untuk insert, name tetap wajib
+        // 3) Insert baru — butuh name
         if (!name) {
             return NextResponse.json({ message: "name wajib untuk insert baru" }, { status: 400 });
         }
@@ -98,17 +92,16 @@ export async function POST(req) {
         try {
             await db.query(
                 `INSERT INTO users (id, name, email, password, role, is_sso, gender, nik)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
                 [id, name, email || "", "", "user", 1, gender, nik]
             );
             return NextResponse.json({ user_id: id });
         } catch (e) {
-            // race / duplicate by email/nik
             if (e?.code === "ER_DUP_ENTRY") {
                 const [byKeys2] = await db.query(
                     `SELECT id FROM users
-                    WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-                    LIMIT 1`,
+           WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+           LIMIT 1`,
                     [email, email, nik, nik]
                 );
                 if (byKeys2.length) {

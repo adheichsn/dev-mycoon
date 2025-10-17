@@ -72,7 +72,7 @@ async function callMDLWithRetry(args, tries = 3) {
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
 
     const jwtSecret = process.env.NEXTAUTH_SECRET;
     if (!jwtSecret) {
@@ -88,13 +88,18 @@ export async function POST(req) {
         return Response.json({ message: "Token MDL tidak valid" }, { status: 400 });
       }
 
+      // cek kedaluwarsa kalau field exp ada
+      const now = Math.floor(Date.now() / 1000);
+      if (typeof ext?.exp === "number" && now >= ext.exp) {
+        return Response.json({ message: "Token MDL sudah kedaluwarsa" }, { status: 401 });
+      }
+
       const email = trimOrNull(ext.email);
       const nik = trimOrNull(ext.nik);
       const name = trimOrNull(ext.name) || "";
       const gender = mapGender(ext.gender);
 
-      // >>> SATU-SATUNYA PERUBAHAN PENTING <<<
-      // Ambil UID dari body (query) dulu, lalu fallback ke claim lama.
+      // Ambil UID dari body (dua format), fallback ke claim lama
       const mdlUserId =
         (body?.mydigilearn_user_id ?? body?.["mydigilearn-user-id"]) ??
         (ext?.mydigilearn_user_id ?? null);
@@ -103,11 +108,17 @@ export async function POST(req) {
         return Response.json({ message: "Token MDL tidak berisi email maupun NIK" }, { status: 400 });
       }
 
+      if (DEBUG) {
+        console.log("[sso-login] MDL token decoded:", {
+          email, nik, name, gender, mdlUserId, hasExp: !!ext?.exp
+        });
+      }
+
       // cari user lokal
       const [rows] = await db.query(
         `SELECT * FROM users
-          WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-          LIMIT 1`,
+         WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+         LIMIT 1`,
         [email, email, nik, nik]
       );
 
@@ -118,7 +129,8 @@ export async function POST(req) {
         if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
         if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
         if (!user.email && email) { updates.push("email = ?"); params.push(email); }
-        if (!user.mydigilearn_user_id && mdlUserId) {
+        // sinkron UID bila berubah/masih kosong
+        if (mdlUserId && user.mydigilearn_user_id !== mdlUserId) {
           updates.push("mydigilearn_user_id = ?");
           params.push(mdlUserId);
         }
@@ -131,12 +143,12 @@ export async function POST(req) {
       } else {
         await db.query(
           `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [name, email, "", "user", 1, gender, nik, mdlUserId]
         );
         const [ref] = await db.query(
-          `SELECT * FROM users WHERE email = ? OR nik = ? LIMIT 1`,
-          [email, nik]
+          `SELECT * FROM users WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL) LIMIT 1`,
+          [email, email, nik, nik]
         );
         user = ref[0];
       }
@@ -219,8 +231,8 @@ export async function POST(req) {
 
     const [rows] = await db.query(
       `SELECT * FROM users
-        WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-        LIMIT 1`,
+       WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+       LIMIT 1`,
       [email, email, nik, nik]
     );
 
@@ -231,7 +243,7 @@ export async function POST(req) {
       if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
       if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
       if (!user.email && email) { updates.push("email = ?"); params.push(email); }
-      if (!user.mydigilearn_user_id && mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
+      if (mdlUserId && user.mydigilearn_user_id !== mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
       if (updates.length) {
         params.push(user.id);
         await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
@@ -241,7 +253,7 @@ export async function POST(req) {
     } else {
       await db.query(
         `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [name, email, "", "user", 1, gender, nik, mdlUserId]
       );
       const [ref] = await db.query(
