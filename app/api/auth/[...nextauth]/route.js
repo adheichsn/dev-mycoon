@@ -7,7 +7,7 @@ import jwt from "jsonwebtoken";
 
 const isProd = process.env.NODE_ENV === "production";
 
-// ---------- LOCAL CREDENTIALS ----------
+// ---------- LOCAL CREDENTIALS (email/NIK + password) ----------
 const credentialsLocal = CredentialsProvider({
     id: "credentials",
     name: "Credentials",
@@ -50,11 +50,13 @@ const credentialsLocal = CredentialsProvider({
     },
 });
 
-// ---------- SSO ----------
+// ---------- SSO (pakai internal token dari /api/auth/sso-login) ----------
 const credentialsSSO = CredentialsProvider({
     id: "sso",
     name: "SSO",
-    credentials: { token: { label: "JWT Token", type: "text" } },
+    credentials: {
+        token: { label: "JWT Token", type: "text" },
+    },
     async authorize(credentials) {
         if (!credentials?.token) return null;
         try {
@@ -77,16 +79,15 @@ export const authOptions = {
     providers: [credentialsLocal, credentialsSSO],
     secret: process.env.NEXTAUTH_SECRET,
     session: { strategy: "jwt", maxAge: 3 * 24 * 60 * 60 },
-    useSecureCookies: isProd, // pastikan pakai cookie Secure di prod
 
-    // Cookie NextAuth: wajib SameSite=None + Secure untuk iframe cross-site
+    // Penting untuk iframe: cookie harus SameSite=None (di production)
     cookies: {
         sessionToken: {
             name: isProd ? "__Secure-next-auth.session-token" : "next-auth.session-token",
             options: {
                 httpOnly: true,
-                sameSite: isProd ? "none" : "lax",
-                secure: isProd,
+                sameSite: isProd ? "none" : "lax", // dev http tidak boleh "none"
+                secure: isProd,                    // wajib true utk SameSite=None
                 path: "/",
             },
         },
@@ -98,10 +99,12 @@ export const authOptions = {
                 path: "/",
             },
         },
+        // Jika kamu memakai cookie lain (state/pkce/callbackUrl), set pola yang sama
     },
 
     callbacks: {
         async jwt({ token, user }) {
+            // Login via SSO
             if (user?.accessToken) {
                 token.accessToken = user.accessToken;
                 token.id = user.id;
@@ -111,6 +114,8 @@ export const authOptions = {
                 token.mydigilearn_user_id = user.mydigilearn_user_id || null;
                 return token;
             }
+
+            // Login lokal
             if (user) {
                 token.id = user.id;
                 token.name = user.name;
@@ -128,6 +133,7 @@ export const authOptions = {
                 );
                 return token;
             }
+
             return token;
         },
 
@@ -140,7 +146,7 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture || null;
             session.user.division = token.division || null;
             session.user.witel = token.witel || null;
-            session.user.token = token.accessToken || null;
+            session.user.token = token.accessToken || null; // dipakai di client
             session.user.mydigilearn_user_id = token.mydigilearn_user_id || null;
             return session;
         },
