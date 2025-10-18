@@ -72,7 +72,7 @@ async function callMDLWithRetry(args, tries = 3) {
 
 export async function POST(req) {
   try {
-    const body = await req.json();
+    const body = await req.json().catch(() => ({}));
 
     const jwtSecret = process.env.NEXTAUTH_SECRET;
     if (!jwtSecret) {
@@ -93,52 +93,131 @@ export async function POST(req) {
       const name = trimOrNull(ext.name) || "";
       const gender = mapGender(ext.gender);
 
-      // >>> SATU-SATUNYA PERUBAHAN PENTING <<<
-      // Ambil UID dari body (query) dulu, lalu fallback ke claim lama.
-      const mdlUserId =
-        (body?.mydigilearn_user_id ?? body?.["mydigilearn-user-id"]) ??
-        (ext?.mydigilearn_user_id ?? null);
+      // Ambil UID dari body (kebab/snake) lalu fallback ke claim lama
+      const rawUid = (
+        body?.mydigilearn_user_id ??
+        body?.["mydigilearn-user-id"] ??
+        ext?.mydigilearn_user_id ??
+        ""
+      ).toString().trim();
+
+      // whitelist karakter + batasi 64
+      const mdlUserId = rawUid && /^[0-9a-zA-Z_-]+$/.test(rawUid) ? rawUid.slice(0, 64) : null;
 
       if (!email && !nik) {
         return Response.json({ message: "Token MDL tidak berisi email maupun NIK" }, { status: 400 });
       }
 
-      // cari user lokal
-      const [rows] = await db.query(
-        `SELECT * FROM users
-          WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-          LIMIT 1`,
-        [email, email, nik, nik]
-      );
+      if (DEBUG) {
+        console.log("[sso-login] keys:", Object.keys(body || {}));
+        console.log("[sso-login] uid:", mdlUserId);
+        console.log("[sso-login] email/nik:", email, nik);
+      }
 
-      let user;
-      if (rows.length) {
-        user = rows[0];
-        const updates = [], params = [];
-        if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
-        if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
-        if (!user.email && email) { updates.push("email = ?"); params.push(email); }
-        if (!user.mydigilearn_user_id && mdlUserId) {
-          updates.push("mydigilearn_user_id = ?");
-          params.push(mdlUserId);
-        }
-        if (updates.length) {
-          params.push(user.id);
-          await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
-          const [ref] = await db.query(`SELECT * FROM users WHERE id = ?`, [user.id]);
-          user = ref[0];
+      let user = null;
+
+      // 1) Cari USER berdasarkan UID (prioritas)
+      if (mdlUserId) {
+        const [byUid] = await db.query(`SELECT * FROM users WHERE mydigilearn_user_id = ? LIMIT 1`, [mdlUserId]);
+        if (byUid.length) user = byUid[0];
+      }
+
+      if (!user) {
+        // 2) Fallback: cari by email/nik
+        const [rows] = await db.query(
+          `SELECT * FROM users
+             WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+             LIMIT 1`,
+          [email, email, nik, nik]
+        );
+
+        if (rows.length) {
+          user = rows[0];
+
+          // Sinkronisasi ringan + set UID bila kosong
+          const updates = [], params = [];
+          if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+          if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
+          if (!user.email && email) { updates.push("email = ?"); params.push(email); }
+          if (!user.mydigilearn_user_id && mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
+
+          if (updates.length) {
+            try {
+              params.push(user.id);
+              await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
+              const [ref] = await db.query(`SELECT * FROM users WHERE id = ?`, [user.id]);
+              user = ref[0];
+            } catch (e) {
+              if (e?.code === "ER_DUP_ENTRY" && mdlUserId) {
+                const [owner] = await db.query(
+                  `SELECT * FROM users WHERE mydigilearn_user_id = ? LIMIT 1`,
+                  [mdlUserId]
+                );
+                if (owner.length) user = owner[0];
+                else console.warn("[SSO] ER_DUP_ENTRY UID tapi owner tidak ketemu:", mdlUserId);
+              } else {
+                console.warn("[SSO] update warning:", e?.code || e?.message);
+              }
+            }
+          }
+        } else {
+          // 3) Insert user baru, prefer ikutkan UID
+          try {
+            await db.query(
+              `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [name, email, "", "user", 1, gender, nik, mdlUserId]
+            );
+          } catch (e) {
+            if (e?.code === "ER_DUP_ENTRY") {
+              // email/nik/uid sudah ada — pakai yang existing
+              if (mdlUserId) {
+                const [owner] = await db.query(
+                  `SELECT * FROM users WHERE mydigilearn_user_id = ? LIMIT 1`,
+                  [mdlUserId]
+                );
+                if (owner.length) user = owner[0];
+              }
+              if (!user && (email || nik)) {
+                const [byKeys] = await db.query(
+                  `SELECT * FROM users
+                   WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+                   LIMIT 1`,
+                  [email, email, nik, nik]
+                );
+                if (byKeys.length) user = byKeys[0];
+              }
+            } else {
+              console.error("[SSO] insert user error:", e);
+              return Response.json({ message: "Internal error (insert user)" }, { status: 500 });
+            }
+          }
+
+          if (!user) {
+            const [ref] = await db.query(
+              `SELECT * FROM users WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL) LIMIT 1`,
+              [email, email, nik, nik]
+            );
+            user = ref[0];
+          }
         }
       } else {
-        await db.query(
-          `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [name, email, "", "user", 1, gender, nik, mdlUserId]
-        );
-        const [ref] = await db.query(
-          `SELECT * FROM users WHERE email = ? OR nik = ? LIMIT 1`,
-          [email, nik]
-        );
-        user = ref[0];
+        // 4) Sudah ketemu by UID — sinkronkan profil (best-effort)
+        try {
+          const updates = [], params = [];
+          if (email && user.email !== email) { updates.push("email = ?"); params.push(email); }
+          if (nik && !user.nik) { updates.push("nik = ?"); params.push(nik); }
+          if (name && user.name !== name) { updates.push("name = ?"); params.push(name); }
+          if (gender && user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+          if (updates.length) {
+            params.push(user.id);
+            await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
+            const [ref] = await db.query(`SELECT * FROM users WHERE id = ?`, [user.id]);
+            user = ref[0];
+          }
+        } catch (e) {
+          console.warn("[SSO] sync profile warning:", e?.code || e?.message);
+        }
       }
 
       // auto register ke myCoon (best-effort)
@@ -158,7 +237,6 @@ export async function POST(req) {
         console.error("[myCoon] auto-register error:", e);
       }
 
-      // buat token internal (ikutkan UID)
       const internalToken = jwt.sign(
         {
           id: user.id,
@@ -177,7 +255,7 @@ export async function POST(req) {
       });
     }
 
-    // === jalur username/email/nik + password (biarkan tetap seperti semula) ===
+    // === Jalur username/email/nik + password (tetap seperti semula) ===
     const userIn = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
     const nikIn = trimOrNull(body?.nik);
@@ -292,4 +370,17 @@ export async function POST(req) {
     console.error("SSO login error:", err);
     return Response.json({ message: "Internal Server Error during SSO" }, { status: 500 });
   }
+}
+
+// GET agar bisa dipanggil dengan query params
+export async function GET(req) {
+  const { searchParams } = new URL(req.url);
+  const token = searchParams.get("token");
+  const uid = searchParams.get("mydigilearn-user-id") || searchParams.get("mydigilearn_user_id");
+  const body = { token, ...(uid ? { "mydigilearn-user-id": uid } : {}) };
+  return POST(new Request(req.url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
 }

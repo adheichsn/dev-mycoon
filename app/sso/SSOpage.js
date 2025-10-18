@@ -14,17 +14,23 @@ export default function SSOPage() {
         if (done.current) return;
         done.current = true;
 
-        const token = sp.get("token");
-        const eventTag = sp.get("event-tag") || sp.get("event_tag") || "";
-        const elearningId = sp.get("elearning-id") || sp.get("elearning_id") || "";
-        const elearningType = sp.get("elearning-type") || sp.get("elearning_type") || "";
-        const rawCb = sp.get("callbackUrl") || sp.get("callback_url") || "";
+        const getLast = (...keys) => {
+            for (const k of keys) {
+                const all = sp.getAll(k);
+                if (all && all.length) return all[all.length - 1];
+            }
+            return "";
+        };
 
-        // ambil UID dari URL (dua format, kebab + snake)
-        const mdlUid =
-            sp.get("mydigilearn-user-id") ||
-            sp.get("mydigilearn_user_id") ||
-            "";
+        const token = sp.get("token"); // token unik
+        const eventTag = getLast("event-tag", "event_tag");
+        const elearningId = getLast("elearning-id", "elearning_id");
+        const elearningType = getLast("elearning-type", "elearning_type");
+        const rawCb = getLast("callbackUrl", "callback_url");
+
+        // UID: terima kebab/snake, validasi karakter & panjang
+        const rawUid = getLast("mydigilearn-user-id", "mydigilearn_user_id").trim();
+        const mdlUid = /^[0-9a-zA-Z_-]{1,64}$/.test(rawUid) ? rawUid : "";
 
         let callbackUrl = "/simulation";
         try {
@@ -37,14 +43,14 @@ export default function SSOPage() {
             return;
         }
 
-        // simpan context ke localStorage (opsional untuk game)
+        // simpan context (opsional)
         try {
             if (eventTag) localStorage.setItem("event-tag", eventTag);
             if (elearningId) localStorage.setItem("elearning-id", elearningId);
             if (elearningType) localStorage.setItem("elearning-type", elearningType);
         } catch { }
 
-        // simpan context ke cookie agar kebaca server components
+        // cookie utk dibaca server component
         const maxAgeSecs = 60 * 60 * 3;
         const isHttps = typeof location !== "undefined" && location.protocol === "https:";
         const host = typeof location !== "undefined" ? location.hostname : "";
@@ -62,17 +68,27 @@ export default function SSOPage() {
         setCookie("elearning-id", elearningId);
         setCookie("elearning-type", elearningType);
         setCookie("mydigilearn-user-id", mdlUid);
-        // Tukar token MDL -> internal token (NextAuth)
+
+        // Tukar token MDL -> token internal NextAuth
         fetch("/api/auth/sso-login", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token, mydigilearn_user_id: mdlUid }),
+            cache: "no-store",
+            body: JSON.stringify({
+                token,
+                ...(mdlUid ? { mydigilearn_user_id: mdlUid } : {}),
+            }),
         })
-            .then((res) => res.json())
+            .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || !data?.success || !data?.data?.token) {
+                    throw new Error(`${res.status} ${data?.message || "SSO exchange failed"}`);
+                }
+                return data;
+            })
             .then((data) => {
-                if (!data.success || !data.data?.token) throw new Error(data.message || "Gagal SSO");
                 const internalToken = data.data.token;
-                signIn("sso", { token: internalToken, redirect: true, callbackUrl });
+                return signIn("sso", { token: internalToken, redirect: true, callbackUrl });
             })
             .catch((err) => {
                 console.error("SSO exchange error:", err);

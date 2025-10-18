@@ -16,23 +16,48 @@ const credentialsLocal = CredentialsProvider({
         password: { label: "Password", type: "password" },
     },
     async authorize(credentials) {
-        const input = String(credentials?.email || "").trim();
-        if (!input) throw new Error("Email/NIK wajib diisi");
+        const raw = String(credentials?.email || "").trim();
+        if (!raw) throw new Error("Email/NIK wajib diisi");
 
-        const [rows] = await db.query(
-            `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
-       FROM users
-       LEFT JOIN divisions ON users.division_id = divisions.id
-       LEFT JOIN witels ON users.witel_id = witels.id
-       WHERE (users.email = ? OR users.nik = ?)
-       LIMIT 1`,
-            [input, input]
-        );
+        // Normalisasi kandidat NIK
+        const nikCandidate = raw.replace(/\s+/g, "");
+        const isNik = /^[0-9]{6,}$/.test(nikCandidate); // sesuaikan kebutuhan
+
+        let rows;
+
+        if (isNik) {
+            // Cari by NIK, prioritaskan non-SSO
+            [rows] = await db.query(
+                `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
+         FROM users
+         LEFT JOIN divisions ON users.division_id = divisions.id
+         LEFT JOIN witels ON users.witel_id = witels.id
+         WHERE users.nik = ?
+         ORDER BY users.is_sso ASC, users.id DESC
+         LIMIT 1`,
+                [nikCandidate]
+            );
+        } else {
+            // Cari by email (case-insensitive)
+            [rows] = await db.query(
+                `SELECT users.*, divisions.name AS division_name, witels.name AS witel_name
+         FROM users
+         LEFT JOIN divisions ON users.division_id = divisions.id
+         LEFT JOIN witels ON users.witel_id = witels.id
+         WHERE LOWER(users.email) = LOWER(?)
+         LIMIT 1`,
+                [raw]
+            );
+        }
 
         if (rows.length === 0) throw new Error("User not found");
         const user = rows[0];
 
-        if (user.is_sso) throw new Error("Akun SSO. Silakan login via SSO.");
+        // Kalau akun SSO tapi tidak punya password hash valid, blok manual login
+        const hasHashedPassword = typeof user.password === "string" && user.password.startsWith("$2");
+        if (user.is_sso && !hasHashedPassword) {
+            throw new Error("Akun SSO. Silakan login via SSO.");
+        }
 
         const ok = await bcrypt.compare(String(credentials?.password || ""), user.password || "");
         if (!ok) throw new Error("Invalid password");
@@ -86,8 +111,8 @@ export const authOptions = {
             name: isProd ? "__Secure-next-auth.session-token" : "next-auth.session-token",
             options: {
                 httpOnly: true,
-                sameSite: isProd ? "none" : "lax", // dev http tidak boleh "none"
-                secure: isProd,                    // wajib true utk SameSite=None
+                sameSite: isProd ? "none" : "lax",
+                secure: isProd,
                 path: "/",
             },
         },
@@ -99,7 +124,6 @@ export const authOptions = {
                 path: "/",
             },
         },
-        // Jika kamu memakai cookie lain (state/pkce/callbackUrl), set pola yang sama
     },
 
     callbacks: {
@@ -146,7 +170,7 @@ export const authOptions = {
             session.user.profile_picture = token.profile_picture || null;
             session.user.division = token.division || null;
             session.user.witel = token.witel || null;
-            session.user.token = token.accessToken || null; // dipakai di client
+            session.user.token = token.accessToken || null;
             session.user.mydigilearn_user_id = token.mydigilearn_user_id || null;
             return session;
         },
