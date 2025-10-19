@@ -101,7 +101,7 @@
 
 -------------------------------------------------------------------------------------------------
 
-=====> Version 1.3.4 (Build 30 - 10172025 1240) <==
+=====> Version 1.3.4 Demo Version (Build 31 - 10172025 1240) <==
 
 1. new: npc audio player from API
 2. new: dialog history
@@ -111,3 +111,9 @@
 6. update: companny summary (ivca)
 7. update: loading bar ui
 8. update: error at loading animation
+
+-------------------------------------------------------------------------------------------------
+
+=====> Version 1.3.4 Demo Version (Build 31 - 10172025 1717) <==
+
+1. env: target api for MDL Demo (https://game-based-learning-demo.mydigilearn.web.id/) server 
