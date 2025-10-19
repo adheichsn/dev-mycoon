@@ -187,7 +187,7 @@ export default function SimulationPage({
         return () => window.removeEventListener("message", handler);
     }, [player, authToken]);
 
-    const gamePath = encodeURI("/Game-based Learning Corpu (Demo Version) (10172025 1718)/index.html");
+    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
