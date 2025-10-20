@@ -1,8 +1,6 @@
-import { getToken } from "next-auth/jwt";
 import { NextResponse } from "next/server";
-import jwt from "jsonwebtoken";
+import { extractAuthToken } from "@/lib/auth/extractToken";
 
-const secret = process.env.NEXTAUTH_SECRET || process.env.JWT_SECRET;
 const isProd = process.env.NODE_ENV === "production";
 
 /** ====== ALLOWED PARENT ORIGINS (iframe) ====== */
@@ -61,14 +59,15 @@ function isFromAllowedParent(req, url) {
 
 export async function middleware(req) {
     const url = new URL(req.url);
-    const { pathname, searchParams } = url;
+    const { pathname } = url;
 
     const res = NextResponse.next();
 
     /** ---------- Security headers ---------- */
     res.headers.delete("X-Frame-Options");
     res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
-    res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
+    // Matikan COEP credentialless (bisa bikin kredensial hilang saat cross-origin)
+    // res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
     res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     res.headers.set("X-Content-Type-Options", "nosniff");
@@ -86,7 +85,7 @@ export async function middleware(req) {
 
         const set = (name, ...keys) => {
             for (const q of keys) {
-                const v = searchParams.get(q);
+                const v = url.searchParams.get(q);
                 if (v) {
                     res.cookies.set(name, v, { path: "/", sameSite, secure, maxAge: 60 * 60 * 24 });
                     break;
@@ -100,7 +99,7 @@ export async function middleware(req) {
         set("mydigilearn-user-id", "mydigilearn-user-id", "mydigilearn_user_id");
 
         // simpan token utk mode embed (dibaca FE → Authorization Bearer)
-        const incomingToken = searchParams.get("token");
+        const incomingToken = url.searchParams.get("token");
         if (incomingToken) {
             res.cookies.set("access-token", incomingToken, {
                 path: "/",
@@ -111,7 +110,7 @@ export async function middleware(req) {
         }
 
         // jika ada callbackUrl, redirect sambil teruskan token/context via query (backup utk dev HTTP)
-        const cb = searchParams.get("callbackUrl") || searchParams.get("callback_url");
+        const cb = url.searchParams.get("callbackUrl") || url.searchParams.get("callback_url");
         if (cb) {
             try {
                 const dest = new URL(cb, url.origin);
@@ -122,7 +121,7 @@ export async function middleware(req) {
                     "elearning-type", "elearning_type",
                     "mydigilearn-user-id", "mydigilearn_user_id",
                 ]) {
-                    const v = searchParams.get(key);
+                    const v = url.searchParams.get(key);
                     if (v) dest.searchParams.set(key, v);
                 }
                 return NextResponse.redirect(dest); // tetap di iframe
@@ -133,15 +132,7 @@ export async function middleware(req) {
     }
 
     /** ---------- Proteksi route + kelonggaran embed-mode ---------- */
-    let token = await getToken({ req, secret });
-
-    if (!token) {
-        const authHeader = req.headers.get("authorization");
-        if (authHeader?.startsWith("Bearer ")) {
-            const jwtToken = authHeader.split(" ")[1];
-            try { token = jwt.verify(jwtToken, secret); } catch { }
-        }
-    }
+    const { token } = await extractAuthToken(req);
 
     if (pathname.startsWith("/simulation")) {
         if (!token && !isFromAllowedParent(req, url)) {
