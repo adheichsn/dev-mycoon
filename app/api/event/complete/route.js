@@ -18,16 +18,16 @@ export async function POST(req) {
 
         await db.query(
             `INSERT INTO players
-         (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
-       VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
+            (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
+            VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
             [p.user_id, p.mdl_user_id, p.event_tag, p.elearning_id, p.elearning_type, p.attempt_no + 1]
         );
 
         const [rows] = await db.query(
             `SELECT * FROM players
-       WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ?
-       ORDER BY attempt_no DESC
-       LIMIT 1`,
+            WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ?
+            ORDER BY attempt_no DESC
+            LIMIT 1`,
             [p.user_id, p.event_tag, p.elearning_id, p.elearning_type]
         );
 

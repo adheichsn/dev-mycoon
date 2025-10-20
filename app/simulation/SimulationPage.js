@@ -14,7 +14,7 @@ function pick(obj, keys) {
 function inferFromType(type) {
     if (!type || typeof type !== "string") return {};
     const parts = type.split(/[\s:_-]+/);
-    const upper = parts.map(p => String(p).toUpperCase());
+    const upper = parts.map((p) => String(p).toUpperCase());
     const action = upper[upper.length - 1];
     const stageRaw = upper.slice(0, -1).join("_");
     const finished = FINISH_WORDS.has(action);
@@ -23,20 +23,22 @@ function inferFromType(type) {
     return { stage, finished, isProgress, action };
 }
 function normalizeIncoming(data) {
-    let stage = (data.stage || data.Stage || data.scene || data.phase);
+    let stage = data.stage || data.Stage || data.scene || data.phase;
     let finished = data.finished ?? data.isFinished ?? data.done;
     const inf = inferFromType(data.type);
     if (!stage && inf.stage) stage = inf.stage;
     if (finished == null && (inf.finished || inf.isProgress)) finished = !!inf.finished;
-    const score = data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
-    const maxScore = data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
+    const score =
+        data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
+    const maxScore =
+        data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
     const payload = data.payload ?? data.data ?? data.details ?? data;
     return {
         stage,
         finished: !!finished,
         score: Number.isFinite(score) ? Number(score) : undefined,
         maxScore: Number.isFinite(maxScore) ? Number(maxScore) : undefined,
-        payload
+        payload,
     };
 }
 const stageAlias = (s) => {
@@ -65,7 +67,9 @@ export default function SimulationPage({
 
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
-            try { localStorage.setItem(k, String(v)); } catch { }
+            try {
+                localStorage.setItem(k, String(v));
+            } catch { }
         }
     };
 
@@ -76,7 +80,7 @@ export default function SimulationPage({
         if (!tok) {
             try {
                 const m = document.cookie.match(/(?:^|;\s*)access-token=([^;]+)/);
-                if (m) tok = decodeURIComponent(m[1]);
+                if (m) tok = decodeURIComponent(m[1]); // ini bisa MDL token
             } catch { }
         }
         if (!tok) {
@@ -108,14 +112,43 @@ export default function SimulationPage({
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
-    // ensure session
+    // ensure session (dengan fallback exchange kalau 401)
     useEffect(() => {
         if (!ready) return;
         if (!authToken || !eventTag || !elearnId) return;
+
         (async () => {
-            const url = `/api/event/ensure?event-tag=${encodeURIComponent(eventTag)}&elearning-id=${encodeURIComponent(elearnId)}&elearning-type=${encodeURIComponent(elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(mydigilearnUserId || "")}`;
-            const res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${authToken}` } });
-            const data = await res.json();
+            const url = `/api/event/ensure?event-tag=${encodeURIComponent(
+                eventTag
+            )}&elearning-id=${encodeURIComponent(elearnId)}&elearning-type=${encodeURIComponent(
+                elearnType || ""
+            )}&mydigilearn-user-id=${encodeURIComponent(mydigilearnUserId || "")}`;
+
+            let tok = authToken;
+            let res = await fetch(url, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${tok}` },
+            });
+
+            // kalau 401, kemungkinan tok = token MDL → tukar via /api/auth/sso-login
+            if (res.status === 401) {
+                const x = await fetch("/api/auth/sso-login", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ token: tok }),
+                });
+                const j = await x.json().catch(() => ({}));
+                if (x.ok && j?.data?.token) {
+                    tok = j.data.token;
+                    setAuthToken(tok);
+                    try {
+                        localStorage.setItem("access_token", tok);
+                    } catch { }
+                    res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${tok}` } });
+                }
+            }
+
+            const data = await res.json().catch(() => ({}));
             if (data?.session) setPlayer(data.session);
         })();
     }, [ready, authToken, eventTag, elearnId, elearnType, mydigilearnUserId]);
@@ -126,7 +159,7 @@ export default function SimulationPage({
         await fetch(`/api/event/stage`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
-            body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished: !!finished })
+            body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished: !!finished }),
         });
     };
 
@@ -136,7 +169,7 @@ export default function SimulationPage({
         const res = await fetch(`/api/event/complete`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
-            body: JSON.stringify({ player_id: player.id })
+            body: JSON.stringify({ player_id: player.id }),
         });
         const data = await res.json();
         if (data?.new_session) setPlayer(data.new_session);
@@ -187,7 +220,7 @@ export default function SimulationPage({
         return () => window.removeEventListener("message", handler);
     }, [player, authToken]);
 
-    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
+    const gamePath = encodeURI("/Game-based Learning Corpu (Demo Version) (10192025 1900)/index.html");
 
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
@@ -196,7 +229,7 @@ export default function SimulationPage({
                     ref={iframeRef}
                     src={gamePath}
                     className="absolute top-0 left-0 w-full h-full border-none"
-                    allow="fullscreen"
+                    allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; xr-spatial-tracking"
                     allowFullScreen
                     title="Unity WebGL Fullscreen"
                 />
