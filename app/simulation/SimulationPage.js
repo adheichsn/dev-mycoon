@@ -127,7 +127,7 @@ export default function SimulationPage({
             let tok = authToken;
             let res = await fetch(url, {
                 method: "POST",
-                headers: { Authorization: `Bearer ${tok}` },
+                headers: tok ? { Authorization: `Bearer ${tok}` } : {},
             });
 
             // kalau 401, kemungkinan tok = token MDL → tukar via /api/auth/sso-login

@@ -105,26 +105,8 @@ export const authOptions = {
     secret: process.env.NEXTAUTH_SECRET,
     session: { strategy: "jwt", maxAge: 3 * 24 * 60 * 60 },
 
-    // Penting untuk iframe: cookie harus SameSite=None (di production)
-    cookies: {
-        sessionToken: {
-            name: isProd ? "__Secure-next-auth.session-token" : "next-auth.session-token",
-            options: {
-                httpOnly: true,
-                sameSite: isProd ? "none" : "lax",
-                secure: isProd,
-                path: "/",
-            },
-        },
-        csrfToken: {
-            name: isProd ? "__Host-next-auth.csrf-token" : "next-auth.csrf-token",
-            options: {
-                sameSite: isProd ? "none" : "lax",
-                secure: isProd,
-                path: "/",
-            },
-        },
-    },
+    // NOTE: biarkan default (efektif SameSite=Lax). Embed akan pakai Authorization header, bukan 3P cookie.
+    // cookies: { ... } // <- dihapus sesuai rekomendasi
 
     callbacks: {
         async jwt({ token, user }) {
