@@ -28,27 +28,27 @@ export async function POST(req) {
 
         const [rows] = await db.query(
             `SELECT * FROM players
-       WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ?
-       ORDER BY attempt_no DESC
-       LIMIT 1`,
+            WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ?
+            ORDER BY attempt_no DESC
+            LIMIT 1`,
             [token.id, event_tag, elearning_id, elearning_type]
         );
 
         let session = rows?.[0];
 
         if (!session || session.status !== "in_progress") {
-            const nextAttempt = session ? (session.attempt_no + 1) : 1;
+            const nextAttempt = session ? session.attempt_no + 1 : 1;
             await db.query(
                 `INSERT INTO players
-          (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
-         VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
+                (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
+                VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
                 [token.id, mdl_user_id, event_tag, elearning_id, elearning_type, nextAttempt]
             );
 
             const [created] = await db.query(
                 `SELECT * FROM players
-         WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ? AND attempt_no = ?
-         LIMIT 1`,
+                WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ? AND attempt_no = ?
+                LIMIT 1`,
                 [token.id, event_tag, elearning_id, elearning_type, nextAttempt]
             );
             session = created?.[0];

@@ -1,3 +1,4 @@
+// /app/api/event/stage/route.js
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
@@ -6,9 +7,9 @@ import { extractAuthToken } from "@/lib/auth/extractToken";
 async function mergeScenarioJson(playerId, patch) {
     await db.query(
         `UPDATE players
-     SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON)),
-         last_update = NOW()
-     WHERE id = ?`,
+        SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON)),
+            last_update = NOW()
+        WHERE id = ?`,
         [JSON.stringify(patch), playerId]
     );
 }
@@ -35,10 +36,10 @@ export async function PATCH(req) {
         // Freeze pretest kalau sudah selesai
         const [[sj]] = await db.query(
             `SELECT JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.stages.pretest.finished') AS pretest_finished
-       FROM players WHERE id = ?`,
+            FROM players WHERE id = ?`,
             [player_id]
         );
-        const pretestFinished = (sj?.pretest_finished === 1) || (sj?.pretest_finished === true);
+        const pretestFinished = sj?.pretest_finished === 1 || sj?.pretest_finished === true;
         const stageKey = String(stage).toLowerCase();
         if (stageKey === "pretest" && pretestFinished) {
             return NextResponse.json({ ok: true, ignored: "pretest_already_finished" });
@@ -64,12 +65,12 @@ export async function PATCH(req) {
             last_stage: stage,
         };
 
-        // === KUNCI: tandai ada completion NON-pretest (event-tag tidak berpengaruh)
-        const isPretest = stageKey === "pretest"; // exact match
+        // tandai ada completion NON-pretest
+        const isPretest = stageKey === "pretest";
         if (finished && !isPretest) {
             patch.summary = {
                 any_non_pretest_finished: true,
-                finished_stages: { [stage]: true }, // opsional
+                finished_stages: { [stage]: true },
             };
         }
 
@@ -80,7 +81,7 @@ export async function PATCH(req) {
             [finished ? `${stage}_finished` : `${stage}_in_progress`, player_id]
         );
 
-        // (opsional) catat best score per user-event di user_scores
+        // best score per user-event
         if (finished && !isPretest && Number.isFinite(score)) {
             await db.query(
                 `
