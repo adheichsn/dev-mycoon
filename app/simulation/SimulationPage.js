@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 import { useEffect, useState, useRef } from "react";
 
@@ -47,7 +46,7 @@ const stageAlias = (s) => {
 };
 
 export default function SimulationPage({
-    accessToken,
+    accessToken, // bisa null, kita ganti dari localStorage
     userId,
     email,
     eventTag,
@@ -85,8 +84,7 @@ export default function SimulationPage({
         }
         if (!tok) {
             try {
-                const ls = localStorage.getItem("accessToken");
-                if (ls) tok = ls;
+                tok = localStorage.getItem("accessToken") || localStorage.getItem("access_token");
             } catch { }
         }
 
@@ -231,6 +229,7 @@ export default function SimulationPage({
 
     const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
+    // Jangan render game sebelum token siap
     const canRenderGame = ready && !!authToken;
 
     return (

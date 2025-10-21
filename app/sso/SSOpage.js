@@ -42,7 +42,7 @@ export default function SSOPage() {
             return;
         }
 
-        // simpan context ke localStorage supaya bisa dibaca di /simulation (client side)
+        // Simpan context ke localStorage supaya bisa dibaca di /simulation (client side)
         try {
             if (eventTag) localStorage.setItem("event-tag", eventTag);
             if (elearningId) localStorage.setItem("elearning-id", elearningId);
@@ -73,9 +73,12 @@ export default function SSOPage() {
             .then(async (data) => {
                 const internalToken = data.data.token;
 
-                try { localStorage.setItem("accessToken", internalToken); } catch { }
+                try {
+                    localStorage.setItem("accessToken", internalToken);
+                    localStorage.setItem("access_token", internalToken);
+                } catch { }
 
-                // tetap signIn biar tab biasa juga OK, tapi redirect manual
+                // Tetap login NextAuth, tapi redirect manual
                 await signIn("sso", { token: internalToken, redirect: false });
                 router.replace(callbackUrl);
             })
