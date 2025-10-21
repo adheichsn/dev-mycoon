@@ -3,7 +3,7 @@ import Navbar from "../components/Navbar";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { redirect } from "next/navigation";
-import { headers, cookies } from "next/headers";
+import { headers } from "next/headers";
 import SimulationPage from "./SimulationPage";
 
 export const metadata = {
@@ -16,87 +16,30 @@ export const revalidate = 0;
 
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
-// SSR helper: tukar token apa pun (MDL / internal) → internal token
-async function exchangeToInternal(token) {
-    if (!token) return null;
-    const hdrs = headers();
-    const proto = hdrs.get("x-forwarded-proto") || "http";
-    const host = hdrs.get("x-forwarded-host") || hdrs.get("host") || process.env.NEXT_PUBLIC_APP_HOST;
-    if (!host) return null;
-
-    const res = await fetch(`${proto}://${host}/api/auth/sso-login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "cache-control": "no-store" },
-        body: JSON.stringify({ token }),
-        cache: "no-store",
-    }).catch(() => null);
-
-    if (!res) return null;
-    const json = await res.json().catch(() => ({}));
-    return res.ok && json?.data?.token ? json.data.token : null;
-}
-
 export default async function Page({ searchParams }) {
-    // deteksi embed mode
     const hdrs = headers();
     const referer = hdrs.get("referer") || "";
     const origin = hdrs.get("origin") || "";
     const secFetchSite = hdrs.get("sec-fetch-site") || "";
     const fromMDL = MDL.some((o) => referer.startsWith(o) || origin === o);
-    const embedMode =
-        fromMDL || searchParams?.embed === "1" || secFetchSite === "cross-site";
+    const embedMode = fromMDL || searchParams?.embed === "1" || secFetchSite === "cross-site";
 
     const session = await getServerSession(authOptions);
 
-    // kalau bukan embed → ketat
     if ((!session || session.user.role !== "user") && !embedMode) {
         redirect("/pages/login");
     }
 
-    const jar = cookies();
-    const cookieAccess = jar.get("access-token")?.value ?? null; // biasanya token MDL
-    const queryAccess = searchParams?.token ?? null;
-
-    // 1) token dari session (sudah internal)
-    let accessToken = session?.user?.token || null;
-
-    // 2) kalau embed & belum punya internal token → tukar
-    if (!accessToken && embedMode) {
-        const candidate = queryAccess || cookieAccess;
-        accessToken = await exchangeToInternal(candidate);
-    }
-
-    // context buat game
-    const eventTag =
-        jar.get("event-tag")?.value ??
-        searchParams?.["event-tag"] ??
-        searchParams?.event_tag ??
-        null;
-    const elearnId =
-        jar.get("elearning-id")?.value ??
-        searchParams?.["elearning-id"] ??
-        searchParams?.elearning_id ??
-        null;
-    const elearnType =
-        jar.get("elearning-type")?.value ??
-        searchParams?.["elearning-type"] ??
-        searchParams?.elearning_type ??
-        null;
-
-    const mydigilearnUserId =
-        session?.user?.mydigilearn_user_id ??
-        jar.get("mydigilearn-user-id")?.value ??
-        jar.get("mydigilearn_user_id")?.value ??
-        null;
-
+    // Kita tidak lagi kirim accessToken via SSR.
     const props = {
-        accessToken, // <-- internal JWT hasil SSR-exchange (atau null kalau bukan embed)
+        accessToken: null,
         userId: session?.user?.id ? String(session.user.id) : null,
         email: session?.user?.email ?? null,
-        eventTag,
-        elearnId,
-        elearnType,
-        mydigilearnUserId,
+
+        eventTag: null,
+        elearnId: null,
+        elearnType: null,
+        mydigilearnUserId: null,
     };
 
     return (

@@ -22,20 +22,19 @@ export default function SSOPage() {
             return "";
         };
 
-        const token = sp.get("token"); // token unik
+        const token = sp.get("token");
         const eventTag = getLast("event-tag", "event_tag");
         const elearningId = getLast("elearning-id", "elearning_id");
         const elearningType = getLast("elearning-type", "elearning_type");
         const rawCb = getLast("callbackUrl", "callback_url");
-
-        // UID: terima kebab/snake, validasi karakter & panjang
         const rawUid = getLast("mydigilearn-user-id", "mydigilearn_user_id").trim();
         const mdlUid = /^[0-9a-zA-Z_-]{1,64}$/.test(rawUid) ? rawUid : "";
 
-        let callbackUrl = "/simulation";
+        let callbackUrl = "/simulation?embed=1"; // embed biar nggak minta session SSR
         try {
             const d = decodeURIComponent(rawCb || "");
-            callbackUrl = d && d.startsWith("/") ? d : "/simulation";
+            const u = d && d.startsWith("/") ? d : "/simulation?embed=1";
+            callbackUrl = u.includes("embed=") ? u : `${u}${u.includes("?") ? "&" : "?"}embed=1`;
         } catch { }
 
         if (!token) {
@@ -43,31 +42,16 @@ export default function SSOPage() {
             return;
         }
 
-        // simpan context (opsional)
+        // simpan context ke localStorage supaya bisa dibaca di /simulation (client side)
         try {
             if (eventTag) localStorage.setItem("event-tag", eventTag);
             if (elearningId) localStorage.setItem("elearning-id", elearningId);
             if (elearningType) localStorage.setItem("elearning-type", elearningType);
+            if (mdlUid) {
+                localStorage.setItem("mydigilearn-user-id", mdlUid);
+                localStorage.setItem("mydigilearn_user_id", mdlUid);
+            }
         } catch { }
-
-        // cookie utk dibaca server component
-        const maxAgeSecs = 60 * 60 * 3;
-        const isHttps = typeof location !== "undefined" && location.protocol === "https:";
-        const host = typeof location !== "undefined" ? location.hostname : "";
-        const IS_PROD_DOMAIN = host.endsWith(".mydigilearn.id");
-        const domainAttr = IS_PROD_DOMAIN ? "; Domain=.mydigilearn.id" : "";
-        const baseAttrs = [
-            "Path=/",
-            `Max-Age=${maxAgeSecs}`,
-            "SameSite=Lax",
-            isHttps ? "Secure" : "",
-        ].filter(Boolean).join("; ");
-        const setCookie = (k, v) => v && (document.cookie = `${k}=${encodeURIComponent(v)}; ${baseAttrs}${domainAttr}`);
-
-        setCookie("event-tag", eventTag);
-        setCookie("elearning-id", elearningId);
-        setCookie("elearning-type", elearningType);
-        setCookie("mydigilearn-user-id", mdlUid);
 
         // Tukar token MDL -> token internal NextAuth
         fetch("/api/auth/sso-login", {
@@ -86,9 +70,14 @@ export default function SSOPage() {
                 }
                 return data;
             })
-            .then((data) => {
+            .then(async (data) => {
                 const internalToken = data.data.token;
-                return signIn("sso", { token: internalToken, redirect: true, callbackUrl });
+
+                try { localStorage.setItem("accessToken", internalToken); } catch { }
+
+                // tetap signIn biar tab biasa juga OK, tapi redirect manual
+                await signIn("sso", { token: internalToken, redirect: false });
+                router.replace(callbackUrl);
             })
             .catch((err) => {
                 console.error("SSO exchange error:", err);

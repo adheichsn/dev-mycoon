@@ -7,10 +7,7 @@ const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
 const SCORE_KEYS = ["score", "currentScore", "value"];
 const MAX_KEYS = ["maxScore", "total", "max"];
 
-function pick(obj, keys) {
-    for (const k of keys) if (obj && obj[k] != null) return obj[k];
-    return undefined;
-}
+function pick(obj, keys) { for (const k of keys) if (obj && obj[k] != null) return obj[k]; return undefined; }
 function inferFromType(type) {
     if (!type || typeof type !== "string") return {};
     const parts = type.split(/[\s:_-]+/);
@@ -28,10 +25,8 @@ function normalizeIncoming(data) {
     const inf = inferFromType(data.type);
     if (!stage && inf.stage) stage = inf.stage;
     if (finished == null && (inf.finished || inf.isProgress)) finished = !!inf.finished;
-    const score =
-        data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
-    const maxScore =
-        data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
+    const score = data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
+    const maxScore = data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
     const payload = data.payload ?? data.data ?? data.details ?? data;
     return {
         stage,
@@ -63,26 +58,24 @@ export default function SimulationPage({
     const [ready, setReady] = useState(false);
     const [player, setPlayer] = useState(null);
     const [authToken, setAuthToken] = useState(accessToken || null);
+    const [ctx, setCtx] = useState({
+        eventTag: eventTag ?? null,
+        elearnId: elearnId ?? null,
+        elearnType: elearnType ?? null,
+        mydigilearnUserId: mydigilearnUserId ?? null,
+    });
     const iframeRef = useRef(null);
 
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
-            try {
-                localStorage.setItem(k, String(v));
-            } catch { }
+            try { localStorage.setItem(k, String(v)); } catch { }
         }
     };
 
-    // Resolve token: props → cookie → query → localStorage
+    // Resolve token + context: props → query → localStorage
     useEffect(() => {
         let tok = accessToken || null;
 
-        if (!tok) {
-            try {
-                const m = document.cookie.match(/(?:^|;\s*)access-token=([^;]+)/);
-                if (m) tok = decodeURIComponent(m[1]); // ini bisa MDL token
-            } catch { }
-        }
         if (!tok) {
             try {
                 const u = new URL(window.location.href);
@@ -92,37 +85,54 @@ export default function SimulationPage({
         }
         if (!tok) {
             try {
-                const ls = localStorage.getItem("access_token");
+                const ls = localStorage.getItem("accessToken");
                 if (ls) tok = ls;
             } catch { }
         }
 
-        setAuthToken(tok || null);
+        // Context dari localStorage jika props kosong
+        let eTag = ctx.eventTag;
+        let eId = ctx.elearnId;
+        let eType = ctx.elearnType;
+        let mdl = ctx.mydigilearnUserId;
 
-        write("access_token", tok || accessToken);
+        try {
+            if (!eTag) eTag = localStorage.getItem("event-tag") || null;
+            if (!eId) eId = localStorage.getItem("elearning-id") || null;
+            if (!eType) eType = localStorage.getItem("elearning-type") || null;
+            if (!mdl) mdl = localStorage.getItem("mydigilearn-user-id") || localStorage.getItem("mydigilearn_user_id") || null;
+        } catch { }
+
+        setAuthToken(tok || null);
+        setCtx({ eventTag: eTag, elearnId: eId, elearnType: eType, mydigilearnUserId: mdl });
+
+        // tulis kembali supaya konsisten
+        write("accessToken", tok || accessToken);
         write("user_id", userId);
         write("user_email", email);
-        write("event-tag", eventTag);
-        write("elearning-id", elearnId);
-        write("elearning-type", elearnType);
-        if (mydigilearnUserId) {
-            write("mydigilearn-user-id", mydigilearnUserId);
-            write("mydigilearn_user_id", mydigilearnUserId);
+        write("event-tag", eTag);
+        write("elearning-id", eId);
+        write("elearning-type", eType);
+        if (mdl) {
+            write("mydigilearn-user-id", mdl);
+            write("mydigilearn_user_id", mdl);
         }
         setReady(true);
-    }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
+    }, [accessToken, userId, email]);
 
-    // ensure session (dengan fallback exchange kalau 401)
+    // ensure session (kalau 401 → tukar lagi)
     useEffect(() => {
         if (!ready) return;
-        if (!authToken || !eventTag || !elearnId) return;
+        if (!authToken || !ctx.eventTag || !ctx.elearnId) return;
 
         (async () => {
             const url = `/api/event/ensure?event-tag=${encodeURIComponent(
-                eventTag
-            )}&elearning-id=${encodeURIComponent(elearnId)}&elearning-type=${encodeURIComponent(
-                elearnType || ""
-            )}&mydigilearn-user-id=${encodeURIComponent(mydigilearnUserId || "")}`;
+                ctx.eventTag
+            )}&elearning-id=${encodeURIComponent(
+                ctx.elearnId
+            )}&elearning-type=${encodeURIComponent(ctx.elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(
+                ctx.mydigilearnUserId || ""
+            )}`;
 
             let tok = authToken;
             let res = await fetch(url, {
@@ -130,7 +140,6 @@ export default function SimulationPage({
                 headers: tok ? { Authorization: `Bearer ${tok}` } : {},
             });
 
-            // kalau 401, kemungkinan tok = token MDL → tukar via /api/auth/sso-login
             if (res.status === 401) {
                 const x = await fetch("/api/auth/sso-login", {
                     method: "POST",
@@ -141,9 +150,7 @@ export default function SimulationPage({
                 if (x.ok && j?.data?.token) {
                     tok = j.data.token;
                     setAuthToken(tok);
-                    try {
-                        localStorage.setItem("access_token", tok);
-                    } catch { }
+                    try { localStorage.setItem("accessToken", tok); } catch { }
                     res = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${tok}` } });
                 }
             }
@@ -151,10 +158,12 @@ export default function SimulationPage({
             const data = await res.json().catch(() => ({}));
             if (data?.session) setPlayer(data.session);
         })();
-    }, [ready, authToken, eventTag, elearnId, elearnType, mydigilearnUserId]);
+    }, [ready, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
+
+    const getTok = () => authToken || (typeof window !== "undefined" && localStorage.getItem("accessToken"));
 
     const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
-        const tok = authToken || localStorage.getItem("access_token");
+        const tok = getTok();
         if (!player?.id || !tok) return;
         await fetch(`/api/event/stage`, {
             method: "PATCH",
@@ -164,7 +173,7 @@ export default function SimulationPage({
     };
 
     const completeAndReset = async () => {
-        const tok = authToken || localStorage.getItem("access_token");
+        const tok = getTok();
         if (!player?.id || !tok) return null;
         const res = await fetch(`/api/event/complete`, {
             method: "POST",
@@ -222,9 +231,11 @@ export default function SimulationPage({
 
     const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
+    const canRenderGame = ready && !!authToken;
+
     return (
         <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
-            {ready ? (
+            {canRenderGame ? (
                 <iframe
                     ref={iframeRef}
                     src={gamePath}
