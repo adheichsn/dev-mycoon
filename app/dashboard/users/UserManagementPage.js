@@ -198,8 +198,8 @@ export default function UserManagementPage() {
             Badges: user.badges.map((badge) => badge.label).join(", "),
         }));
 
-        // Menggunakan json2csv untuk menghasilkan CSV dengan pemisah koma (",")
-        const csv = parse(csvData, { delimiter: "," }); // Menetapkan pemisah koma
+        // Menggunakan json2csv untuk menghasilkan CSV dengan pemisah titik koma (";")
+        const csv = parse(csvData, { delimiter: ";" }); // Menggunakan titik koma
 
         // Membuat Blob dari data CSV
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -280,38 +280,6 @@ export default function UserManagementPage() {
                     </div>
                 )}
             </div>
-
-            {selectedUser && (
-                <EditUserModal
-                    user={selectedUser}
-                    onClose={() => setSelectedUser(null)}
-                    onUpdate={fetchUsers}
-                />
-            )}
-
-            {selectedProgressUser && (
-                <PlayerProgressModal
-                    user={selectedProgressUser}
-                    onClose={() => setSelectedProgressUser(null)}
-                />
-            )}
-
-            {deleteUser && (
-                <ConfirmDeleteDialog
-                    open={!!deleteUser}
-                    onClose={() => setDeleteUser(null)}
-                    onConfirm={confirmDelete}
-                    user={deleteUser}
-                />
-            )}
-
-            {assignTarget && (
-                <AssignBadgeModal
-                    user={assignTarget}
-                    onClose={() => setAssignTarget(null)}
-                    onAssigned={fetchUsers}
-                />
-            )}
 
             <Snackbar
                 open={snackbar.open}
