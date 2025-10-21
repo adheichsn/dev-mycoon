@@ -16,6 +16,7 @@ import AssignBadgeModal from "../modal/AssignBadgeModal";
 import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
 import SearchUserInput from "./SearchUserInput";
+import { saveAs } from "file-saver";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -65,7 +66,6 @@ export default function UserManagementPage() {
             setLoading(false);
         }
     };
-
 
     useEffect(() => {
         fetchUsers();
@@ -123,20 +123,8 @@ export default function UserManagementPage() {
         { field: "role", headerName: "Role", flex: 1 },
         { field: "username", headerName: "Username", flex: 1 },
         { field: "location", headerName: "Location", flex: 1 },
-        // { field: "job_position", headerName: "Job Position", flex: 1 },
         { field: "division", headerName: "Division", flex: 1 },
         { field: "witel", headerName: "Witel", flex: 1 },
-        // {
-        //     field: "trex",
-        //     headerName: "Trex",
-        //     flex: 1,
-        //     renderCell: (params) =>
-        //         params.value !== null && params.value !== undefined ? (
-        //             <span>{params.value}</span>
-        //         ) : (
-        //             <span className="text-gray-400 italic">N/A</span>
-        //         ),
-        // },
         {
             field: "badges",
             headerName: "Badges",
@@ -189,11 +177,33 @@ export default function UserManagementPage() {
                     >
                         <VisibilityIcon fontSize="small" />
                     </IconButton>
-
                 </div>
             ),
         },
     ];
+
+    // Function to convert JSON to CSV and trigger the download
+    const exportToCSV = () => {
+        const csvData = users.map((user) => ({
+            Name: user.name,
+            Email: user.email,
+            Gender: user.gender === "none" ? "Non-Binary" : user.gender,
+            SSO: user.is_sso ? "SSO" : "Local",
+            Role: user.role,
+            Username: user.username,
+            Location: user.location,
+            Division: user.division,
+            Witel: user.witel,
+            Badges: user.badges.map((badge) => badge.label).join(", "),
+        }));
+
+        const { parse } = require("json2csv");
+        const csv = parse(csvData);
+
+        // Create a Blob from the CSV data
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        saveAs(blob, "users_data.csv");
+    };
 
     return (
         <div className="p-4">
@@ -207,6 +217,15 @@ export default function UserManagementPage() {
                         : ""
                 )}
             />
+
+            <div className="flex justify-between items-center mb-4">
+                <button
+                    onClick={exportToCSV}
+                    className="bg-blue-500 text-white px-4 py-2 rounded-lg shadow-md hover:bg-blue-600"
+                >
+                    Export CSV
+                </button>
+            </div>
 
             <div className="bg-white rounded-lg border border-gray-200 shadow-sm p-4 overflow-x-auto">
                 {loading ? (
@@ -261,10 +280,6 @@ export default function UserManagementPage() {
                 )}
             </div>
 
-            <p className="text-sm text-gray-500 mt-2 md:hidden">
-                Geser tabel ke kanan untuk melihat lebih banyak kolom →
-            </p>
-
             {selectedUser && (
                 <EditUserModal
                     user={selectedUser}
@@ -311,7 +326,6 @@ export default function UserManagementPage() {
                 </Alert>
             </Snackbar>
 
-            {/* Credit Footer */}
             <div className="flex justify-center items-center mt-4 text-sm text-gray-500">
                 <span>© 2025 <strong>smarteye.id x Marshall</strong>, All Rights Reserved</span>
             </div>
