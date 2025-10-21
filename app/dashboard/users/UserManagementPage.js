@@ -17,6 +17,7 @@ import Image from "next/image";
 import PlayerProgressModal from "../modal/PlayerProgressModal";
 import SearchUserInput from "./SearchUserInput";
 import { saveAs } from "file-saver";
+import { parse } from "json2csv";
 
 export default function UserManagementPage() {
     const [users, setUsers] = useState([]);
@@ -182,7 +183,7 @@ export default function UserManagementPage() {
         },
     ];
 
-    // Function to convert JSON to CSV and trigger the download
+    // Fungsi untuk mengkonversi data JSON ke format CSV dan mendownloadnya
     const exportToCSV = () => {
         const csvData = users.map((user) => ({
             Name: user.name,
@@ -197,10 +198,10 @@ export default function UserManagementPage() {
             Badges: user.badges.map((badge) => badge.label).join(", "),
         }));
 
-        const { parse } = require("json2csv");
-        const csv = parse(csvData);
+        // Menggunakan json2csv untuk menghasilkan CSV dengan pemisah koma (",")
+        const csv = parse(csvData, { delimiter: "," }); // Menetapkan pemisah koma
 
-        // Create a Blob from the CSV data
+        // Membuat Blob dari data CSV
         const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
         saveAs(blob, "users_data.csv");
     };
