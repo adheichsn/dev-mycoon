@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 
 const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
+
 const toGender = (v) => {
     const g = String(v || "").toUpperCase();
-    if (["FEMALE", "WANITA"].includes(g)) return "FEMALE";
-    return "MALE";
+    if (["FEMALE", "WANITA"].includes(g)) return "WANITA";
+    return "PRIA";
 };
 
 // Update aman: kalau kena ER_DUP_ENTRY (email/nik bentrok), kita coba ulang tanpa field unik itu
