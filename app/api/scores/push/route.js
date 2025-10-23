@@ -4,15 +4,19 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 
 export const dynamic = "force-dynamic";
 
-const API_BASE = process.env.MDL_BASE_URL || process.env.SSO_API_BASE_URL || "";
-const API_TOKEN = process.env.MDL_API_TOKEN || process.env.EXTERNAL_API_TOKEN || "";
+const API_BASE =
+    process.env.MDL_BASE_URL ||
+    process.env.SSO_API_BASE_URL || "";
+const API_TOKEN =
+    process.env.MDL_API_TOKEN ||
+    process.env.EXTERNAL_API_TOKEN || "";
 
 async function pushScoreToMDL({ eventTag, elearningId, elearningType, mdlUserId, score }) {
     if (!API_BASE || !API_TOKEN) return { ok: false, message: "MDL config missing" };
 
     const urls = [
-        `${API_BASE}/external/mycoon/score`,
-        `${API_BASE}/v1/external/mycoon/score`,
+        `${API_BASE.replace(/\/+$/, '')}/external/mycoon/score`,
+        `${API_BASE.replace(/\/+$/, '')}/v1/external/mycoon/score`,
     ];
 
     const payload = {
@@ -70,6 +74,7 @@ export async function POST(req) {
         }
 
         let finalScore = null;
+
         if (typeof score === "number") {
             finalScore = score;
         } else if (source === "latest" || source === "computed") {
@@ -87,19 +92,18 @@ export async function POST(req) {
                     : `last_score`
                 } AS last_score
         FROM players
-        WHERE user_id=? AND event_tag=? AND elearning_id=? AND (elearning_type <=> ?)
-          AND JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
-        ORDER BY last_update DESC, id DESC
+        WHERE user_id=? AND event_tag=? AND elearning_id=? AND COALESCE(elearning_type,'') = ?
+        ORDER BY COALESCE(last_update, created_at) DESC, id DESC
         LIMIT 1
         `,
-                [userId, eventTag, String(elearningId), elearningType || null]
+                [userId, eventTag, String(elearningId), elearningType || ""]
             );
             finalScore = prow?.[0]?.last_score ?? null;
         } else { // "best"
             const [srow] = await conn.query(
                 `SELECT score FROM user_scores
-                WHERE user_id=? AND COALESCE(event_tag,'')=? AND COALESCE(elearning_id,'')=? AND COALESCE(elearning_type,'')=?
-                LIMIT 1`,
+         WHERE user_id=? AND COALESCE(event_tag,'')=? AND COALESCE(elearning_id,'')=? AND COALESCE(elearning_type,'')=?
+         LIMIT 1`,
                 [userId, eventTag, String(elearningId), elearningType || ""]
             );
             finalScore = srow?.[0]?.score ?? null;
@@ -122,10 +126,10 @@ export async function POST(req) {
             source,
             pushedScore: finalScore,
             user: { id: user.id, name: user.name, email: user.email },
-            mdl: result,
+            result,
         });
     } catch (e) {
-        console.error("admin push error:", e);
+        console.error("POST /api/scores/push error:", e);
         return Response.json({ ok: false, message: "Internal error" }, { status: 500 });
     } finally {
         conn.release();
