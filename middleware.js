@@ -4,32 +4,24 @@ import { extractAuthToken } from "@/lib/auth/extractToken";
 const isProd = process.env.NODE_ENV === "production";
 
 /** ====== ALLOWED PARENT ORIGINS (iframe) ====== */
-
-// MDL utama (prod)
 const MDL_CORE = [
     "https://mydigilearn.id",
     "https://www.mydigilearn.id",
     "https://*.mydigilearn.id",
-    "https://api.staging.mydigilearn.web.id"
+    "https://api.staging.mydigilearn.web.id",
 ];
-
-// MDL dev/staging/preprod (aktif hanya saat non-prod)
 const MDL_DEV = [
     "http://mydigilearn.io:8080",
     "https://mydigilearn.web.id",
     "https://preprod.mydigilearn.web.id",
 ];
-
-// (opsional) extra tester via ENV, comma separated
 const EXTRA = (process.env.EXTRA_IFRAME_ORIGINS || "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
-// gabungan final
 const ALLOWED_PARENTS = isProd ? [...MDL_CORE, ...EXTRA] : [...MDL_CORE, ...MDL_DEV, ...EXTRA];
 
-/** match helper utk referer/origin, support wildcard *.domain  */
 function parentAllowed(pattern, value) {
     if (!value) return false;
     try {
@@ -39,7 +31,7 @@ function parentAllowed(pattern, value) {
 
         const pat = pattern.replace(/^https?:\/\//, "");
         if (pat.startsWith("*.")) {
-            const base = pat.slice(2); // "mydigilearn.id"
+            const base = pat.slice(2);
             return u.hostname === base || u.hostname.endsWith("." + base);
         }
         return value.startsWith(pattern);
@@ -61,12 +53,16 @@ export async function middleware(req) {
     const url = new URL(req.url);
     const { pathname } = url;
 
+    // ====== LEWATKAN SEMUA /api/* SUPAYA TIDAK MENGGANGGU ENDPOINT API ======
+    if (pathname.startsWith("/api/")) {
+        return NextResponse.next();
+    }
+
     const res = NextResponse.next();
 
-    /** ---------- Security headers ---------- */
+    /** ---------- Security headers (hanya untuk non-API) ---------- */
     res.headers.delete("X-Frame-Options");
     res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
-    // Matikan COEP credentialless (bisa bikin kredensial hilang saat cross-origin)
     // res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
     res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -98,18 +94,16 @@ export async function middleware(req) {
         set("callbackUrl", "callbackUrl", "callback_url");
         set("mydigilearn-user-id", "mydigilearn-user-id", "mydigilearn_user_id");
 
-        // simpan token utk mode embed (dibaca FE → Authorization Bearer)
         const incomingToken = url.searchParams.get("token");
         if (incomingToken) {
             res.cookies.set("access-token", incomingToken, {
                 path: "/",
-                sameSite,       // "none" bila embed
-                secure,         // wajib true utk "none" di prod
-                maxAge: 60 * 60 // 1 jam
+                sameSite,
+                secure,
+                maxAge: 60 * 60,
             });
         }
 
-        // jika ada callbackUrl, redirect sambil teruskan token/context via query (backup utk dev HTTP)
         const cb = url.searchParams.get("callbackUrl") || url.searchParams.get("callback_url");
         if (cb) {
             try {
@@ -124,32 +118,40 @@ export async function middleware(req) {
                     const v = url.searchParams.get(key);
                     if (v) dest.searchParams.set(key, v);
                 }
-                return NextResponse.redirect(dest); // tetap di iframe
-            } catch { /* ignore */ }
+                return NextResponse.redirect(dest);
+            } catch { }
         }
 
         return res;
     }
 
     /** ---------- Proteksi route + kelonggaran embed-mode ---------- */
-    const { token } = await extractAuthToken(req);
-
-    if (pathname.startsWith("/simulation")) {
-        if (!token && !isFromAllowedParent(req, url)) {
-            return NextResponse.redirect(new URL("/pages/login", req.url));
+    if (pathname.startsWith("/simulation") || pathname.startsWith("/dashboard")) {
+        let token = null;
+        try {
+            ({ token } = await extractAuthToken(req));
+        } catch {
+            token = null;
         }
-        return res;
-    }
 
-    if (pathname.startsWith("/dashboard")) {
-        if (!token) return NextResponse.redirect(new URL("/pages/login", req.url));
-        if (token?.role !== "admin") return NextResponse.redirect(new URL("/simulation", req.url));
-        return res;
+        if (pathname.startsWith("/simulation")) {
+            if (!token && !isFromAllowedParent(req, url)) {
+                return NextResponse.redirect(new URL("/pages/login", req.url));
+            }
+            return res;
+        }
+
+        if (pathname.startsWith("/dashboard")) {
+            if (!token) return NextResponse.redirect(new URL("/pages/login", req.url));
+            if (token?.role !== "admin") return NextResponse.redirect(new URL("/simulation", req.url));
+            return res;
+        }
     }
 
     return res;
 }
 
+// KECUALIKAN /api/* dari middleware
 export const config = {
-    matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+    matcher: ["/((?!_next/static|_next/image|favicon.ico|api/).*)"],
 };

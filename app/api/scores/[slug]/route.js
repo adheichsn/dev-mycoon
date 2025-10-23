@@ -1,16 +1,13 @@
 import { db } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
-export async function GET(_req, ctx) {
-    const raw = ctx?.params;
-    const p = raw && typeof raw.then === "function" ? await raw : raw;
-
-    const userId = Number(p?.userId ?? p?.slug);
+export async function GET(req, { params }) {
+    const userId = Number(params?.userId ?? params?.slug);
     if (!Number.isFinite(userId)) {
         return Response.json({ ok: false, message: "Invalid userId" }, { status: 400 });
     }
 
-    const url = new URL(_req.url);
+    const url = new URL(req.url);
     const eventTag = url.searchParams.get("eventTag") || "";
     const elearningId = String(url.searchParams.get("elearningId") || "");
     const elearningType = url.searchParams.get("elearningType") ?? "";
@@ -49,21 +46,13 @@ export async function GET(_req, ctx) {
         AND COALESCE(event_tag,'') = ?
         AND COALESCE(elearning_id,'') = ?
         AND COALESCE(elearning_type,'') = ?
-        AND JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
       ORDER BY last_update DESC, id DESC
       `,
-            [userId, eventTag, elearningId, elearningType]
+            [userId, eventTag, elearningId, elearningType || ""]
         );
 
         return Response.json(
-            {
-                ok: true,
-                user,
-                eventTag,
-                elearningId,
-                elearningType,
-                attempts,
-            },
+            { ok: true, user, eventTag, elearningId, elearningType, attempts },
             { status: 200 }
         );
     } catch (e) {

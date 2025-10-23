@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
+import { pushMyCoonScore } from "@/lib/mdl";
 
-// merge JSON partial ke kolom scenario_json (MySQL JSON_MERGE_PATCH)
 async function mergeScenarioJson(playerId, patch) {
     await db.query(
         `UPDATE players
-     SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON)),
-         last_update = NOW()
-     WHERE id = ?`,
+        SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON)),
+            last_update = NOW()
+        WHERE id = ?`,
         [JSON.stringify(patch), playerId]
     );
 }
@@ -32,10 +32,10 @@ export async function PATCH(req) {
             return NextResponse.json({ error: "Session not in progress" }, { status: 400 });
         }
 
-        // Freeze pretest kalau sudah selesai
+        // Freeze pretest bila sudah selesai
         const [[sj]] = await db.query(
             `SELECT JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.stages.pretest.finished') AS pretest_finished
-       FROM players WHERE id = ?`,
+            FROM players WHERE id = ?`,
             [player_id]
         );
         const pretestFinished = sj?.pretest_finished === 1 || sj?.pretest_finished === true;
@@ -44,7 +44,7 @@ export async function PATCH(req) {
             return NextResponse.json({ ok: true, ignored: "pretest_already_finished" });
         }
 
-        // (opsional) simpan ringkas skor terakhir
+        // simpan ringkas skor terakhir untuk stage tertentu
         const stageToColumn = { simulation: "last_score", posttest: "last_score" };
         const col = stageToColumn[stageKey] || null;
         if (col && Number.isFinite(score)) {
@@ -64,7 +64,6 @@ export async function PATCH(req) {
             last_stage: stage,
         };
 
-        // tandai ada completion NON-pretest
         const isPretest = stageKey === "pretest";
         if (finished && !isPretest) {
             patch.summary = {
@@ -96,6 +95,47 @@ export async function PATCH(req) {
                     Number(score),
                 ]
             );
+        }
+
+        // === PUSH KE MDL: sekali saja saat FINISH ===
+        const [[flag]] = await db.query(
+            `SELECT JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.mdl_score_pushed') AS pushed
+            FROM players WHERE id = ?`,
+            [player_id]
+        );
+        const alreadyPushed = flag?.pushed === 1 || flag?.pushed === true;
+
+        if (!alreadyPushed && finished && stageKey === "finish" && Number.isFinite(score)) {
+            let mdlUid = player.mdl_user_id || null;
+            if (!mdlUid) {
+                const [[u]] = await db.query(
+                    `SELECT mydigilearn_user_id FROM users WHERE id = ? LIMIT 1`, [player.user_id]
+                );
+                mdlUid = u?.mydigilearn_user_id || null;
+            }
+
+            const resp = await pushMyCoonScore({
+                event_tag: player.event_tag || "",
+                elearning_id: player.elearning_id || 0,
+                elearning_type: player.elearning_type || "",
+                user_id: player.user_id,
+                mdl_user_id: mdlUid,
+                score: Number(score),
+            });
+
+            const pushedOk = !!resp?.ok;
+            await mergeScenarioJson(player_id, {
+                summary: {
+                    mdl_score_pushed: pushedOk,
+                    mdl_score_pushed_at: new Date().toISOString(),
+                    mdl_score_push_response: {
+                        ok: pushedOk,
+                        status: resp?.status ?? null,
+                        error: resp?.error ?? null,
+                        message: resp?.json?.message ?? null,
+                    },
+                },
+            });
         }
 
         return NextResponse.json({ ok: true });
