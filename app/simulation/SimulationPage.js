@@ -11,11 +11,67 @@ const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
 const SCORE_KEYS = ["score", "currentScore", "value"];
 const MAX_KEYS = ["maxScore", "total", "max"];
 
-// === KONFIG: stage yang dianggap “akhir game” ===
-const TERMINAL_STAGES = new Set(["simulation", "posttest"]);
-// reset sesi otomatis saat stage terminal selesai?
-const RESET_ON_STAGE_FINISH = true;
+/** =======================
+ *  DETEKSI TERMINAL DINAMIS
+ *  ======================= */
+const DEFAULT_TERMINAL_RULES = {
+    // kalau true → setelah stage terminal FINISH, kita complete session + reload game
+    resetOnFinish: true,
+    // kosongkan kalau mau ngandelin flag dari game / heuristik
+    stages: [
+        // contoh:
+        // { type: "exact",  value: "closing" },
+        // { type: "prefix", value: "simulation" },
+        // { type: "regex",  value: "(final|result|summary)$" },
+    ],
+};
 
+function loadTerminalRulesFromLS() {
+    try {
+        const raw = localStorage.getItem("terminal-rules");
+        if (!raw) return DEFAULT_TERMINAL_RULES;
+        const parsed = JSON.parse(raw);
+        return {
+            resetOnFinish: typeof parsed.resetOnFinish === "boolean" ? parsed.resetOnFinish : DEFAULT_TERMINAL_RULES.resetOnFinish,
+            stages: Array.isArray(parsed.stages) ? parsed.stages : [],
+        };
+    } catch {
+        return DEFAULT_TERMINAL_RULES;
+    }
+}
+
+function isTerminalStage({ stage, data, rules }) {
+    if (!stage) return false;
+
+    // 1) Flag dari game
+    const flag =
+        data?.terminal ??
+        data?.payload?.terminal ??
+        data?.payload?.is_terminal ??
+        null;
+    if (flag === true) return true;
+
+    // 2) Rules lokal
+    const s = String(stage).toLowerCase();
+    for (const r of rules?.stages || []) {
+        const val = String(r.value || "").toLowerCase();
+        if (!val) continue;
+        if (r.type === "exact" && s === val) return true;
+        if (r.type === "prefix" && s.startsWith(val)) return true;
+        if (r.type === "regex") {
+            try { if (new RegExp(r.value, "i").test(s)) return true; } catch { }
+        }
+    }
+
+    // 3) Heuristik fallback
+    if (/(final|ending|result|summary|finish|complete)$/.test(s)) return true;
+
+    return false;
+}
+
+/** =======================
+ *  UTIL PARSER EVENT
+ *  ======================= */
 function pick(obj, keys) { for (const k of keys) if (obj && obj[k] != null) return obj[k]; return undefined; }
 function inferFromType(type) {
     if (!type || typeof type !== "string") return {};
@@ -73,6 +129,7 @@ export default function SimulationPage({
         elearnType: elearnType ?? null,
         mydigilearnUserId: mydigilearnUserId ?? null,
     });
+    const [terminalRules, setTerminalRules] = useState(DEFAULT_TERMINAL_RULES);
     const iframeRef = useRef(null);
 
     // ===== UI dialog push =====
@@ -139,6 +196,10 @@ export default function SimulationPage({
             write("mydigilearn-user-id", mdl);
             write("mydigilearn_user_id", mdl);
         }
+
+        // load aturan terminal dinamis
+        try { setTerminalRules(loadTerminalRulesFromLS()); } catch { }
+
         setReady(true);
     }, [accessToken, userId, email]);
 
@@ -207,6 +268,14 @@ export default function SimulationPage({
         return data;
     };
 
+    // hard reload iframe (aman untuk Unity)
+    const reloadGame = () => {
+        if (iframeRef.current) {
+            const src = iframeRef.current.src;
+            iframeRef.current.src = src;
+        }
+    };
+
     const tickTimer = useRef(null);
     const buffered = useRef(null);
     const sendStageDebounced = (data) => {
@@ -257,9 +326,10 @@ export default function SimulationPage({
                 lastScoreRef.current = { score: Number(score), maxScore: Number(maxScore || 0) || null, stage: stg || null };
             }
 
-            // dukung ALL_DONE kalau ada
+            // === ALL_DONE (jika game memang kirim) ===
             if (stg === "all" || String(d.type || "").toUpperCase() === "ALL_DONE") {
                 await completeAndReset();
+                // Reset pakai protokol game (konfirmasi) HANYA untuk ALL_DONE
                 if (iframeRef.current?.contentWindow) {
                     iframeRef.current.contentWindow.postMessage({ type: "RESET_CONFIRMED" }, "*");
                 }
@@ -285,32 +355,41 @@ export default function SimulationPage({
                 return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
             }
 
-            // FINISH per-stage (non-pretest) → anggap end-of-game
+            // === FINISH per-stage (non-pretest) ===
             const isPretest = stg === "pretest";
             if (finished && !isPretest) {
+                // beberapa game kadang emit FINISH tanpa nilai → jangan anggap terminal
+                if (!Number.isFinite(score)) {
+                    await sendStage({ stage: stg, score, maxScore, payload, finished });
+                    return;
+                }
+
+                // simpan ke server (ini juga update user_scores)
                 await sendStage({ stage: stg, score, maxScore, payload, finished });
 
-                if (RESET_ON_STAGE_FINISH && TERMINAL_STAGES.has(stg) && !resetLock.current) {
+                // deteksi terminal secara dinamis
+                const terminal = isTerminalStage({ stage: stg, data: d, rules: terminalRules });
+
+                if (terminal && !resetLock.current) {
                     resetLock.current = true;
                     try {
-                        const ls = lastScoreRef.current;
                         setPushDlg({
                             open: true,
                             stage: stg,
-                            score: Number.isFinite(score) ? Number(score) : (Number.isFinite(ls?.score) ? Number(ls.score) : null),
-                            maxScore: Number.isFinite(maxScore) ? Number(maxScore) : (Number.isFinite(ls?.maxScore) ? Number(ls.maxScore) : null),
+                            score: Number(score),
+                            maxScore: Number.isFinite(maxScore) ? Number(maxScore) : null,
                             pushing: false,
                             pushed: false,
                             error: null,
                         });
 
-                        await completeAndReset(); // backend juga auto-push (best effort)
-
-                        if (iframeRef.current?.contentWindow) {
-                            iframeRef.current.contentWindow.postMessage({ type: "RESET_CONFIRMED" }, "*");
+                        if (terminalRules.resetOnFinish) {
+                            await completeAndReset(); // backend auto-push (best effort)
+                            // jangan kirim RESET_CONFIRMED (bisa bikin Unity freeze), pakai reload aman
+                            reloadGame();
                         }
                     } finally {
-                        setTimeout(() => { resetLock.current = false; }, 1500);
+                        setTimeout(() => { resetLock.current = false; }, 1200);
                     }
                 }
                 return;
@@ -322,7 +401,7 @@ export default function SimulationPage({
 
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
-    }, [player, authToken]);
+    }, [player, authToken, terminalRules]);
 
     const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
