@@ -1,8 +1,8 @@
-// /app/api/users/[slug]/event-data/route.js
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
+import { normalizeGender } from "@/lib/gender";
 
 /** Utils */
 const isJwtLike = (s) => typeof s === "string" && s.split(".").length >= 3 && s.length > 20;
@@ -13,11 +13,6 @@ function getLast(sp, k) {
     return all.length ? all[all.length - 1] : null;
 }
 
-/**
- * Cari user lokal dari klaim token apa pun (internal/MDL):
- * - validasi 'id' hanya jika memang ada di tabel users
- * - fallback mydigilearn_user_id → email → nik (case/space insensitive)
- */
 async function findUserIdFromClaims(claims) {
     if (!claims || typeof claims !== "object") return null;
 
@@ -125,8 +120,7 @@ async function resolveUserId({ slug, req, ensure }) {
 
 export async function GET(req, { params }) {
     try {
-        // Next.js 13.5+/15: params harus di-await
-        const { slug } = await params;
+        const { slug } = params; // <-- gak perlu await
 
         const url = new URL(req.url);
         const ensure = getLast(url.searchParams, "ensure") === "1";
@@ -178,7 +172,7 @@ export async function GET(req, { params }) {
                 email: user.email,
                 role: user.role,
                 nik: user.nik,
-                gender: user.gender,
+                gender: normalizeGender(user.gender),
                 mydigilearn_user_id: user.mydigilearn_user_id,
                 division_id: user.division_id,
                 witel_id: user.witel_id,

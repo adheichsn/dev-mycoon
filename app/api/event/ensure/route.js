@@ -2,17 +2,21 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
 
+function getLastFrom(sp, ...keys) {
+    for (const k of keys) {
+        const all = sp.getAll(k);
+        if (all && all.length) return all[all.length - 1];
+    }
+    return null;
+}
+
 function getEventContext(urlStr) {
     const url = new URL(urlStr);
-    const getLast = (sp, k) => {
-        const all = sp.getAll(k);
-        return all.length ? all[all.length - 1] : null; // last-wins
-    };
     return {
-        event_tag: getLast(url.searchParams, "event-tag"),
-        elearning_id: getLast(url.searchParams, "elearning-id"),
-        elearning_type: getLast(url.searchParams, "elearning-type") || "",
-        mdl_user_id: getLast(url.searchParams, "mydigilearn-user-id"),
+        event_tag: getLastFrom(url.searchParams, "event-tag", "event_tag", "eventTag"),
+        elearning_id: getLastFrom(url.searchParams, "elearning-id", "elearning_id", "elearningId"),
+        elearning_type: getLastFrom(url.searchParams, "elearning-type", "elearning_type", "elearningType") || "",
+        mdl_user_id: getLastFrom(url.searchParams, "mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId"),
     };
 }
 
@@ -28,10 +32,10 @@ export async function POST(req) {
 
         const [rows] = await db.query(
             `SELECT * FROM players
-       WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ?
-       ORDER BY attempt_no DESC
-       LIMIT 1`,
-            [token.id, event_tag, elearning_id, elearning_type]
+            WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND COALESCE(elearning_type,'') = ?
+            ORDER BY attempt_no DESC
+            LIMIT 1`,
+            [token.id, event_tag, String(elearning_id), String(elearning_type || "")]
         );
 
         let session = rows?.[0];
@@ -40,18 +44,23 @@ export async function POST(req) {
             const nextAttempt = session ? session.attempt_no + 1 : 1;
             await db.query(
                 `INSERT INTO players
-         (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
-         VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
-                [token.id, mdl_user_id, event_tag, elearning_id, elearning_type, nextAttempt]
+                (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, game_stage_progress, scenario_json)
+                VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())`,
+                [token.id, mdl_user_id || null, event_tag, String(elearning_id), String(elearning_type || ""), nextAttempt]
             );
 
             const [created] = await db.query(
                 `SELECT * FROM players
-         WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND elearning_type = ? AND attempt_no = ?
-         LIMIT 1`,
-                [token.id, event_tag, elearning_id, elearning_type, nextAttempt]
+                WHERE user_id = ? AND event_tag = ? AND elearning_id = ? AND COALESCE(elearning_type,'') = ? AND attempt_no = ?
+                LIMIT 1`,
+                [token.id, event_tag, String(elearning_id), String(elearning_type || ""), nextAttempt]
             );
             session = created?.[0];
+        } else {
+            if (!session.mdl_user_id && mdl_user_id) {
+                await db.query(`UPDATE players SET mdl_user_id = ? WHERE id = ?`, [mdl_user_id, session.id]);
+                session.mdl_user_id = mdl_user_id;
+            }
         }
 
         return NextResponse.json({ ok: true, session });
