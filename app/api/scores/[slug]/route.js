@@ -43,23 +43,31 @@ export async function GET(_req, ctx) {
         objection_and_closing_score         AS objectionAndClosingScore,
         scenario_json                       AS scenarioJson,
         last_stage                          AS lastStage,
-        COALESCE(last_update, created_at)   AS lastUpdate
+        last_update                         AS lastUpdate
       FROM players
       WHERE user_id = ?
         AND COALESCE(event_tag,'') = ?
         AND COALESCE(elearning_id,'') = ?
         AND COALESCE(elearning_type,'') = ?
-      ORDER BY COALESCE(last_update, created_at) DESC, id DESC
+        AND JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.any_non_pretest_finished') IN (true, 1)
+      ORDER BY last_update DESC, id DESC
       `,
             [userId, eventTag, elearningId, elearningType]
         );
 
         return Response.json(
-            { ok: true, user, eventTag, elearningId, elearningType, attempts },
+            {
+                ok: true,
+                user,
+                eventTag,
+                elearningId,
+                elearningType,
+                attempts,
+            },
             { status: 200 }
         );
     } catch (e) {
-        console.error("GET /api/scores/[slug] error:", e);
+        console.error("GET /api/scores/[userId] error:", e);
         return Response.json({ ok: false, message: "Internal error" }, { status: 500 });
     } finally {
         conn.release();
