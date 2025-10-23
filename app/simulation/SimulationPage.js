@@ -1,77 +1,12 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 import { useEffect, useState, useRef } from "react";
-import {
-    Dialog, DialogTitle, DialogContent, DialogActions,
-    Button, Typography, Stack, Alert, CircularProgress, Paper
-} from "@mui/material";
 
 const FINISH_WORDS = new Set(["DONE", "END", "FINISH", "FINISHED", "COMPLETE", "COMPLETED"]);
 const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
 const SCORE_KEYS = ["score", "currentScore", "value"];
 const MAX_KEYS = ["maxScore", "total", "max"];
 
-/** =======================
- *  DETEKSI TERMINAL DINAMIS
- *  ======================= */
-const DEFAULT_TERMINAL_RULES = {
-    // kalau true → setelah stage terminal FINISH, kita complete session + reload game
-    resetOnFinish: true,
-    // kosongkan kalau mau ngandelin flag dari game / heuristik
-    stages: [
-        // contoh:
-        // { type: "exact",  value: "closing" },
-        // { type: "prefix", value: "simulation" },
-        // { type: "regex",  value: "(final|result|summary)$" },
-    ],
-};
-
-function loadTerminalRulesFromLS() {
-    try {
-        const raw = localStorage.getItem("terminal-rules");
-        if (!raw) return DEFAULT_TERMINAL_RULES;
-        const parsed = JSON.parse(raw);
-        return {
-            resetOnFinish: typeof parsed.resetOnFinish === "boolean" ? parsed.resetOnFinish : DEFAULT_TERMINAL_RULES.resetOnFinish,
-            stages: Array.isArray(parsed.stages) ? parsed.stages : [],
-        };
-    } catch {
-        return DEFAULT_TERMINAL_RULES;
-    }
-}
-
-function isTerminalStage({ stage, data, rules }) {
-    if (!stage) return false;
-
-    // 1) Flag dari game
-    const flag =
-        data?.terminal ??
-        data?.payload?.terminal ??
-        data?.payload?.is_terminal ??
-        null;
-    if (flag === true) return true;
-
-    // 2) Rules lokal
-    const s = String(stage).toLowerCase();
-    for (const r of rules?.stages || []) {
-        const val = String(r.value || "").toLowerCase();
-        if (!val) continue;
-        if (r.type === "exact" && s === val) return true;
-        if (r.type === "prefix" && s.startsWith(val)) return true;
-        if (r.type === "regex") {
-            try { if (new RegExp(r.value, "i").test(s)) return true; } catch { }
-        }
-    }
-
-    // 3) Heuristik fallback
-    if (/(final|ending|result|summary|finish|complete)$/.test(s)) return true;
-
-    return false;
-}
-
-/** =======================
- *  UTIL PARSER EVENT
- *  ======================= */
 function pick(obj, keys) { for (const k of keys) if (obj && obj[k] != null) return obj[k]; return undefined; }
 function inferFromType(type) {
     if (!type || typeof type !== "string") return {};
@@ -129,22 +64,7 @@ export default function SimulationPage({
         elearnType: elearnType ?? null,
         mydigilearnUserId: mydigilearnUserId ?? null,
     });
-    const [terminalRules, setTerminalRules] = useState(DEFAULT_TERMINAL_RULES);
     const iframeRef = useRef(null);
-
-    // ===== UI dialog push =====
-    const [pushDlg, setPushDlg] = useState({
-        open: false,
-        stage: null,
-        score: null,
-        maxScore: null,
-        pushing: false,
-        pushed: false,
-        error: null,
-    });
-    // simpan skor terakhir yang valid dari event apapun (buat fallback)
-    const lastScoreRef = useRef({ score: null, maxScore: null, stage: null });
-    const resetLock = useRef(false); // cegah double reset
 
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
@@ -196,10 +116,6 @@ export default function SimulationPage({
             write("mydigilearn-user-id", mdl);
             write("mydigilearn_user_id", mdl);
         }
-
-        // load aturan terminal dinamis
-        try { setTerminalRules(loadTerminalRulesFromLS()); } catch { }
-
         setReady(true);
     }, [accessToken, userId, email]);
 
@@ -268,14 +184,6 @@ export default function SimulationPage({
         return data;
     };
 
-    // hard reload iframe (aman untuk Unity)
-    const reloadGame = () => {
-        if (iframeRef.current) {
-            const src = iframeRef.current.src;
-            iframeRef.current.src = src;
-        }
-    };
-
     const tickTimer = useRef(null);
     const buffered = useRef(null);
     const sendStageDebounced = (data) => {
@@ -289,30 +197,6 @@ export default function SimulationPage({
         }, 700);
     };
 
-    // FE push (retry) → /api/scores/push-self
-    const pushScoreNow = async () => {
-        try {
-            setPushDlg((s) => ({ ...s, pushing: true, error: null }));
-            const tok = getTok();
-            const res = await fetch("/api/scores/push-self", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) },
-                body: JSON.stringify({
-                    eventTag: ctx.eventTag,
-                    elearningId: ctx.elearnId,
-                    elearningType: ctx.elearnType || "",
-                    source: "best", // fallback ke computed/latest di server
-                }),
-            });
-            const j = await res.json().catch(() => ({}));
-            if (!res.ok || j?.ok === false) throw new Error(j?.message || "Push failed");
-            setPushDlg((s) => ({ ...s, pushing: false, pushed: true }));
-        } catch (e) {
-            setPushDlg((s) => ({ ...s, pushing: false, error: String(e?.message || e).slice(0, 300) }));
-        }
-    };
-
-    // Main handler postMessage
     useEffect(() => {
         const handler = async (e) => {
             const d = e.data || {};
@@ -321,87 +205,28 @@ export default function SimulationPage({
 
             const stg = stageAlias(stage);
 
-            // catat skor valid terakhir
-            if (Number.isFinite(score)) {
-                lastScoreRef.current = { score: Number(score), maxScore: Number(maxScore || 0) || null, stage: stg || null };
-            }
-
-            // === ALL_DONE (jika game memang kirim) ===
             if (stg === "all" || String(d.type || "").toUpperCase() === "ALL_DONE") {
                 await completeAndReset();
-                // Reset pakai protokol game (konfirmasi) HANYA untuk ALL_DONE
                 if (iframeRef.current?.contentWindow) {
                     iframeRef.current.contentWindow.postMessage({ type: "RESET_CONFIRMED" }, "*");
                 }
-                const ls = lastScoreRef.current;
-                setPushDlg({
-                    open: true,
-                    stage: ls?.stage || "simulation",
-                    score: Number.isFinite(ls?.score) ? Number(ls.score) : null,
-                    maxScore: Number.isFinite(ls?.maxScore) ? Number(ls.maxScore) : null,
-                    pushing: false,
-                    pushed: false,
-                    error: null,
-                });
                 return;
             }
 
             if (!stg) return;
 
-            // progress tick → debounced
             const typeUp = String(d.type || "").toUpperCase();
             const isTick = typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
             if (!finished && isTick) {
                 return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
             }
 
-            // === FINISH per-stage (non-pretest) ===
-            const isPretest = stg === "pretest";
-            if (finished && !isPretest) {
-                // beberapa game kadang emit FINISH tanpa nilai → jangan anggap terminal
-                if (!Number.isFinite(score)) {
-                    await sendStage({ stage: stg, score, maxScore, payload, finished });
-                    return;
-                }
-
-                // simpan ke server (ini juga update user_scores)
-                await sendStage({ stage: stg, score, maxScore, payload, finished });
-
-                // deteksi terminal secara dinamis
-                const terminal = isTerminalStage({ stage: stg, data: d, rules: terminalRules });
-
-                if (terminal && !resetLock.current) {
-                    resetLock.current = true;
-                    try {
-                        setPushDlg({
-                            open: true,
-                            stage: stg,
-                            score: Number(score),
-                            maxScore: Number.isFinite(maxScore) ? Number(maxScore) : null,
-                            pushing: false,
-                            pushed: false,
-                            error: null,
-                        });
-
-                        if (terminalRules.resetOnFinish) {
-                            await completeAndReset(); // backend auto-push (best effort)
-                            // jangan kirim RESET_CONFIRMED (bisa bikin Unity freeze), pakai reload aman
-                            reloadGame();
-                        }
-                    } finally {
-                        setTimeout(() => { resetLock.current = false; }, 1200);
-                    }
-                }
-                return;
-            }
-
-            // default → kirim progres biasa
             await sendStage({ stage: stg, score, maxScore, payload, finished });
         };
 
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
-    }, [player, authToken, terminalRules]);
+    }, [player, authToken]);
 
     const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
 
@@ -422,47 +247,6 @@ export default function SimulationPage({
             ) : (
                 <div className="flex items-center justify-center w-full h-full">Loading…</div>
             )}
-
-            {/* Overlay kecil penanda sesi aktif */}
-            {!canRenderGame && (
-                <Stack className="absolute top-4 right-4" component={Paper} elevation={2} p={2} sx={{ zIndex: 20 }}>
-                    <Typography variant="body2">Preparing session…</Typography>
-                </Stack>
-            )}
-
-            {/* Dialog Push to MDL */}
-            <Dialog open={pushDlg.open} onClose={() => setPushDlg((s) => ({ ...s, open: false }))}>
-                <DialogTitle>Stage finished 🎉</DialogTitle>
-                <DialogContent>
-                    <Stack spacing={1}>
-                        <Typography variant="body2">
-                            Stage: <b>{pushDlg.stage || "-"}</b>
-                        </Typography>
-                        <Typography variant="h6">
-                            Score: {pushDlg.score != null ? pushDlg.score : "-"}
-                            {pushDlg.maxScore ? <Typography component="span"> / {pushDlg.maxScore}</Typography> : null}
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                            Event: <b>{ctx.eventTag}</b> · Elearning: <b>{ctx.elearnId}</b> {ctx.elearnType ? `(${ctx.elearnType})` : ""}
-                        </Typography>
-                        {pushDlg.error && <Alert severity="error">{pushDlg.error}</Alert>}
-                        {pushDlg.pushed && <Alert severity="success">Score pushed to MDL ✅</Alert>}
-                    </Stack>
-                </DialogContent>
-                <DialogActions>
-                    <Button onClick={() => setPushDlg((s) => ({ ...s, open: false }))} disabled={pushDlg.pushing}>
-                        Close
-                    </Button>
-                    <Button
-                        variant="contained"
-                        onClick={pushScoreNow}
-                        disabled={pushDlg.pushing || pushDlg.pushed || pushDlg.score == null}
-                        startIcon={pushDlg.pushing ? <CircularProgress size={16} /> : null}
-                    >
-                        {pushDlg.pushed ? "Pushed" : "Push to MDL"}
-                    </Button>
-                </DialogActions>
-            </Dialog>
         </div>
     );
 }

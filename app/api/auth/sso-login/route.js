@@ -9,12 +9,11 @@ const DEBUG = (process.env.SSO_DEBUG || "").toString() === "1";
 
 const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
 const mapGender = (v) => {
-  const g = String(v || "").trim().toUpperCase();
-  if (g === "MALE" || g === "PRIA") return "PRIA";
-  if (g === "FEMALE" || g === "WANITA") return "WANITA";
-  return "NONE";
+  const g = String(v || "").toUpperCase();
+  if (g === "MALE") return "PRIA";
+  if (g === "FEMALE") return "WANITA";
+  return "none";
 };
-
 const toMyCoonGender = (v) => {
   const g = String(v || "").toUpperCase();
   if (["FEMALE", "WANITA"].includes(g)) return "FEMALE";
