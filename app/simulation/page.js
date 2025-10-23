@@ -17,17 +17,12 @@ export const revalidate = 0;
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
 export default async function Page({ searchParams }) {
-    // ⬇️ Next.js baru: searchParams & params harus di-await
-    const sp = await searchParams;
-    const hdrs = await headers();
-
+    const hdrs = headers();
     const referer = hdrs.get("referer") || "";
     const origin = hdrs.get("origin") || "";
     const secFetchSite = hdrs.get("sec-fetch-site") || "";
     const fromMDL = MDL.some((o) => referer.startsWith(o) || origin === o);
-
-    const embedMode =
-        fromMDL || sp?.embed === "1" || secFetchSite === "cross-site";
+    const embedMode = fromMDL || searchParams?.embed === "1" || secFetchSite === "cross-site";
 
     const session = await getServerSession(authOptions);
 
@@ -35,6 +30,7 @@ export default async function Page({ searchParams }) {
         redirect("/pages/login");
     }
 
+    // Kita tidak lagi kirim accessToken via SSR.
     const props = {
         accessToken: null,
         userId: session?.user?.id ? String(session.user.id) : null,
