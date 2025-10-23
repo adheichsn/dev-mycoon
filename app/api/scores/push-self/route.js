@@ -1,4 +1,3 @@
-// /app/api/scores/push-self/route.js
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
