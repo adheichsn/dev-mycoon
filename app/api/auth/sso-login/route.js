@@ -8,17 +8,16 @@ import { autoRegisterMyCoon } from "@/lib/mycoon";
 const DEBUG = (process.env.SSO_DEBUG || "").toString() === "1";
 
 const trimOrNull = (v) => (v == null ? null : (String(v).trim() || null));
-const mapGender = (v) => {
-  const g = String(v || "").toUpperCase();
-  if (g === "MALE") return "PRIA";
-  if (g === "FEMALE") return "WANITA";
-  return "none";
+
+// === NORMALISASI GENDER (server -> Unity selalu PRIA/WANITA/NONE) ===
+const normalizeGender = (v) => {
+  const g = String(v ?? "").trim().toUpperCase();
+  if (["MALE", "M", "L", "PRIA", "LAKI-LAKI", "LAKI LAKI", "COWO", "COWOK"].includes(g)) return "PRIA";
+  if (["FEMALE", "F", "P", "WANITA", "PEREMPUAN", "CEWE", "CEWEK"].includes(g)) return "WANITA";
+  return "NONE";
 };
-const toMyCoonGender = (v) => {
-  const g = String(v || "").toUpperCase();
-  if (["FEMALE", "WANITA"].includes(g)) return "FEMALE";
-  return "MALE";
-};
+// khusus integrasi eksternal yang minta MALE/FEMALE
+const toMyCoonGender = (v) => (normalizeGender(v) === "WANITA" ? "FEMALE" : "MALE");
 
 function isAxiosTimeoutMsg(msg) {
   return String(msg || "").toLowerCase().includes("timeout of 5000ms exceeded");
@@ -91,7 +90,7 @@ export async function POST(req) {
       const email = trimOrNull(ext.email);
       const nik = trimOrNull(ext.nik);
       const name = trimOrNull(ext.name) || "";
-      const gender = mapGender(ext.gender);
+      const gender = normalizeGender(ext.gender);
 
       // Ambil UID dari body (kebab/snake) lalu fallback ke claim lama
       const rawUid = (
@@ -126,8 +125,8 @@ export async function POST(req) {
         // 2) Fallback: cari by email/nik
         const [rows] = await db.query(
           `SELECT * FROM users
-             WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-             LIMIT 1`,
+              WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+              LIMIT 1`,
           [email, email, nik, nik]
         );
 
@@ -136,7 +135,7 @@ export async function POST(req) {
 
           // Sinkronisasi ringan + set UID bila kosong
           const updates = [], params = [];
-          if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+          if (normalizeGender(user.gender) !== gender) { updates.push("gender = ?"); params.push(gender); }
           if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
           if (!user.email && email) { updates.push("email = ?"); params.push(email); }
           if (!user.mydigilearn_user_id && mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
@@ -165,7 +164,7 @@ export async function POST(req) {
           try {
             await db.query(
               `INSERT INTO users (name, email, password, role, is_sso, gender, nik, mydigilearn_user_id)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
               [name, email, "", "user", 1, gender, nik, mdlUserId]
             );
           } catch (e) {
@@ -181,8 +180,8 @@ export async function POST(req) {
               if (!user && (email || nik)) {
                 const [byKeys] = await db.query(
                   `SELECT * FROM users
-                   WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
-                   LIMIT 1`,
+                    WHERE (email = ? AND ? IS NOT NULL) OR (nik = ? AND ? IS NOT NULL)
+                    LIMIT 1`,
                   [email, email, nik, nik]
                 );
                 if (byKeys.length) user = byKeys[0];
@@ -208,7 +207,7 @@ export async function POST(req) {
           if (email && user.email !== email) { updates.push("email = ?"); params.push(email); }
           if (nik && !user.nik) { updates.push("nik = ?"); params.push(nik); }
           if (name && user.name !== name) { updates.push("name = ?"); params.push(name); }
-          if (gender && user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+          if (normalizeGender(user.gender) !== gender) { updates.push("gender = ?"); params.push(gender); }
           if (updates.length) {
             params.push(user.id);
             await db.query(`UPDATE users SET ${updates.join(", ")} WHERE id = ?`, params);
@@ -220,7 +219,7 @@ export async function POST(req) {
         }
       }
 
-      // auto register ke myCoon (best-effort)
+      // auto register ke myCoon
       try {
         if (!user?.id || !name) {
           console.warn("[myCoon] Skip auto-register: id atau name kosong", { id: user?.id, name });
@@ -251,11 +250,15 @@ export async function POST(req) {
 
       return Response.json({
         success: true,
-        data: { ...user, token: internalToken },
+        data: {
+          ...user,
+          gender: normalizeGender(user?.gender),
+          token: internalToken
+        },
       });
     }
 
-    // === Jalur username/email/nik + password (tetap seperti semula) ===
+    // === Jalur username/email/nik + password ===
     const userIn = trimOrNull(body?.username);
     const emailIn = trimOrNull(body?.email);
     const nikIn = trimOrNull(body?.nik);
@@ -288,7 +291,7 @@ export async function POST(req) {
     const email = trimOrNull(ext.email);
     const nik = trimOrNull(ext.nik);
     const name = trimOrNull(ext.name) || "";
-    const gender = mapGender(ext.gender);
+    const gender = normalizeGender(ext.gender); // <- PENTING
     const mdlUserId = ext.mydigilearn_user_id || null;
 
     if (!email && !nik) {
@@ -306,7 +309,7 @@ export async function POST(req) {
     if (rows.length) {
       user = rows[0];
       const updates = [], params = [];
-      if (user.gender !== gender) { updates.push("gender = ?"); params.push(gender); }
+      if (normalizeGender(user.gender) !== gender) { updates.push("gender = ?"); params.push(gender); }
       if (!user.nik && nik) { updates.push("nik = ?"); params.push(nik); }
       if (!user.email && email) { updates.push("email = ?"); params.push(email); }
       if (!user.mydigilearn_user_id && mdlUserId) { updates.push("mydigilearn_user_id = ?"); params.push(mdlUserId); }
@@ -361,7 +364,7 @@ export async function POST(req) {
         name: user.name || null,
         role: user.role || "user",
         nik: user.nik || null,
-        gender: user.gender || "none",
+        gender: normalizeGender(user.gender), // <- output pas buat Unity
         mydigilearn_user_id: user.mydigilearn_user_id || null,
         token,
       },
