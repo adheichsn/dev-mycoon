@@ -1,9 +1,3 @@
-// app/api/users/[slug]/event-data/route.js
-
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
-
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
@@ -118,14 +112,33 @@ export async function GET(req, ctx) {
 
         const event_tag = getQueryParam(url, "event-tag");
         const elearning_id = getQueryParam(url, "elearning-id");
-        const elearning_type = getQueryParam(url, "elearning-type"); // "" = empty-string, null = tidak difilter
+        const elearning_type = getQueryParam(url, "elearning-type");
 
         // --- user
         const [[user]] = await db.query(`SELECT * FROM users WHERE id=? LIMIT 1`, [userId]);
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-        // --- players (tanpa COALESCE; ORDER BY id DESC; LIMIT)
-        let pSql = `SELECT p.* FROM players p WHERE p.user_id=?`;
+        // --- players (select kolom yang dibutuhkan saja)
+        let pSql = `
+            SELECT
+                p.id,
+                p.user_id,
+                p.mdl_user_id,
+                p.event_tag,
+                p.elearning_id,
+                p.elearning_type,
+                p.status,
+                p.game_stage_progress,
+                p.prospecting_and_profiling_score,
+                p.rapport_score,
+                p.probing_score,
+                p.solution_score,
+                p.objection_and_closing_score,
+                p.last_stage,
+                p.last_score
+            FROM players p
+            WHERE p.user_id=?
+        `;
         const pParams = [userId];
         if (event_tag) { pSql += ` AND p.event_tag = ?`; pParams.push(event_tag); }
         if (elearning_id) { pSql += ` AND p.elearning_id = ?`; pParams.push(String(elearning_id)); }
@@ -156,15 +169,10 @@ export async function GET(req, ctx) {
                 id: user.id,
                 name: user.name,
                 email: user.email,
-                role: user.role,
                 nik: user.nik,
                 gender: normalizeGender(user.gender),
-                mydigilearn_user_id: user.mydigilearn_user_id,
-                division_id: user.division_id,
-                witel_id: user.witel_id,
-                created_at: user.created_at,
             },
-            players,
+            players, // Hanya kolom yang dibutuhkan
             scores,
             filters: { event_tag, elearning_id, elearning_type, limit },
             ...(DEBUG && { debug: { node: process.version, runtime: "nodejs" } })
