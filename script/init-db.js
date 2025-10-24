@@ -2,9 +2,15 @@ require("dotenv").config();
 const bcrypt = require("bcrypt");
 const { db } = require("../lib/db");
 
+async function indexExists(conn, table, name) {
+  const [rows] = await conn.query("SHOW INDEX FROM ?? WHERE Key_name = ?", [table, name]);
+  return rows.length > 0;
+}
+
 async function initializeDatabase() {
   const connection = await db.getConnection();
   try {
+    /* ---------- TABLES ---------- */
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS divisions (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -61,6 +67,7 @@ async function initializeDatabase() {
       )
     `);
 
+    // pastikan elearning_type NOT NULL DEFAULT ''
     const [usCols] = await connection.query("SHOW COLUMNS FROM user_scores");
     const usCol = Object.fromEntries(usCols.map(c => [c.Field, c]));
     if (!usCol.elearning_type) {
@@ -74,15 +81,12 @@ async function initializeDatabase() {
       );
     }
 
+    // unique ringkasan skor
     const [usIdx] = await connection.query("SHOW INDEX FROM user_scores");
-    const hasRightUnique = usIdx.some(
-      i => i.Key_name === "uniq_user_evt_eid_etype" && i.Non_unique === 0
-    );
+    const hasRightUnique = usIdx.some(i => i.Key_name === "uniq_user_evt_eid_etype" && i.Non_unique === 0);
     if (!hasRightUnique) {
       const uniques = [...new Set(
-        usIdx
-          .filter(i => i.Non_unique === 0 && i.Key_name !== "PRIMARY")
-          .map(i => i.Key_name)
+        usIdx.filter(i => i.Non_unique === 0 && i.Key_name !== "PRIMARY").map(i => i.Key_name)
       )];
       for (const k of uniques) {
         if (k === "user_id") continue;
@@ -94,6 +98,7 @@ async function initializeDatabase() {
       `);
     }
 
+    /* ---------- seed divisions & witels ---------- */
     const divisionsData = [
       { name: "Divisi Telkom Regional 1" },
       { name: "Divisi Telkom Regional 2" },
@@ -200,8 +205,18 @@ async function initializeDatabase() {
       )
     `);
 
+    // === Normalisasi kolom players agar index equality kepakai
     const [pCols] = await connection.query("SHOW COLUMNS FROM players");
     const pCol = Object.fromEntries(pCols.map(c => [c.Field, c]));
+
+    if (pCol.elearning_id && pCol.elearning_id.Null === "YES") {
+      await connection.query(`UPDATE players SET elearning_id = '' WHERE elearning_id IS NULL`);
+      await connection.query(`ALTER TABLE players MODIFY elearning_id VARCHAR(64) NOT NULL DEFAULT ''`);
+    }
+    if (pCol.elearning_type && pCol.elearning_type.Null === "YES") {
+      await connection.query(`UPDATE players SET elearning_type = '' WHERE elearning_type IS NULL`);
+      await connection.query(`ALTER TABLE players MODIFY elearning_type VARCHAR(64) NOT NULL DEFAULT ''`);
+    }
 
     if (!pCol.mdl_user_id) {
       await connection.query(`ALTER TABLE players ADD COLUMN mdl_user_id VARCHAR(64) NULL AFTER user_id`);
@@ -215,7 +230,6 @@ async function initializeDatabase() {
     }
 
     await connection.query(`UPDATE players SET attempt_no = 1 WHERE attempt_no IS NULL`);
-
     try {
       await connection.query(`
         UPDATE players p
@@ -224,13 +238,14 @@ async function initializeDatabase() {
             ROW_NUMBER() OVER (
               PARTITION BY user_id, COALESCE(mdl_user_id,''), COALESCE(event_tag,''), COALESCE(elearning_id,''), COALESCE(elearning_type,'')
               ORDER BY created_at ASC, id ASC
-              ) AS rn
+            ) AS rn
           FROM players
         ) x ON x.id = p.id
         SET p.attempt_no = x.rn
       `);
-    } catch { }
+    } catch { /* MySQL 5.7 tidak support window function, aman di-skip */ }
 
+    // Unique session
     const [pIdx] = await connection.query("SHOW INDEX FROM players");
     const hasUQ = pIdx.some(i => i.Key_name === "uq_players_session" && i.Non_unique === 0);
     if (!hasUQ) {
@@ -240,6 +255,27 @@ async function initializeDatabase() {
       `);
     }
 
+    /* ---------- INDEX anti-FILESORT ---------- */
+    if (!(await indexExists(connection, "players", "idx_players_user_id_id"))) {
+      await connection.query(`CREATE INDEX idx_players_user_id_id ON players (user_id, id)`);
+    }
+    if (!(await indexExists(connection, "players", "idx_players_user_filters_id"))) {
+      await connection.query(`
+        CREATE INDEX idx_players_user_filters_id
+        ON players (user_id, event_tag, elearning_id, elearning_type, id)
+      `);
+    }
+    if (!(await indexExists(connection, "user_scores", "idx_us_user_id_id"))) {
+      await connection.query(`CREATE INDEX idx_us_user_id_id ON user_scores (user_id, id)`);
+    }
+    if (!(await indexExists(connection, "user_scores", "idx_us_user_filters_id"))) {
+      await connection.query(`
+        CREATE INDEX idx_us_user_filters_id
+        ON user_scores (user_id, event_tag, elearning_id, elearning_type, id)
+      `);
+    }
+
+    /* ---------- player_journals + scenes/dll ---------- */
     await connection.execute(`
       CREATE TABLE IF NOT EXISTS player_journals (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -293,6 +329,7 @@ async function initializeDatabase() {
       )
     `);
 
+    // seed badges
     const [badgeRows] = await connection.query("SELECT COUNT(*) AS count FROM badges");
     if (badgeRows[0].count === 0) {
       await connection.query(`
@@ -305,14 +342,13 @@ async function initializeDatabase() {
       `);
     }
 
-    const [adminRows] = await connection.execute(
-      `SELECT id FROM users WHERE role = 'admin' LIMIT 1`
-    );
+    // seed admin
+    const [adminRows] = await connection.execute(`SELECT id FROM users WHERE role = 'admin' LIMIT 1`);
     if (adminRows.length === 0) {
       const hashedPassword = await bcrypt.hash("admin123", 10);
       await connection.execute(
         `INSERT INTO users (name, email, password, role)
-         VALUES ('Admin', 'admin@example.com', ?, 'admin')`,
+          VALUES ('Admin', 'admin@example.com', ?, 'admin')`,
         [hashedPassword]
       );
     }
@@ -321,6 +357,7 @@ async function initializeDatabase() {
     process.exit(0);
   } catch (error) {
     console.error("❌ Gagal inisialisasi database:", error);
+    process.exit(1);
   } finally {
     connection.release();
   }
