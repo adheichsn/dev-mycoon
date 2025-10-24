@@ -122,26 +122,31 @@ async function initializeDatabase() {
       "Divisi Telkom Regional 5": ["WITEL SULBAGSEL", "WITEL SULBAGTENG", "WITEL SUMALUT", "WITEL PAPUA", "WITEL PAPUA BARAT"]
     };
 
-    for (const division of divisionsData) {
-      await connection.execute(
-        `INSERT INTO divisions (name) VALUES (?) ON DUPLICATE KEY UPDATE name = name`, [division.name]
-      );
-      const [divisionRows] = await connection.execute(
-        `SELECT id FROM divisions WHERE name = ?`, [division.name]
-      );
-      const divisionId = divisionRows[0].id;
-      for (const witel of witelsData[division.name]) {
-        const [existing] = await connection.execute(
-          `SELECT 1 FROM witels WHERE name = ? AND division_id = ?`,
-          [witel, divisionId]
-        );
-        if (existing.length === 0) {
-          await connection.execute(
-            `INSERT INTO witels (name, division_id) VALUES (?, ?)`,
-            [witel, divisionId]
-          );
-        }
-      }
+    // Batch insert divisions and witels
+    const divisionNames = divisionsData.map(d => `('${d.name}')`).join(',');
+    await connection.query(`
+      INSERT INTO divisions (name)
+      VALUES ${divisionNames} ON DUPLICATE KEY UPDATE name = name
+    `);
+
+    const divisionIds = await connection.execute(`SELECT id, name FROM divisions`);
+    const divisionMap = divisionIds.reduce((map, row) => {
+      map[row.name] = row.id;
+      return map;
+    }, {});
+
+    let witelsToInsert = [];
+    for (const divisionName in witelsData) {
+      const divisionId = divisionMap[divisionName];
+      witelsToInsert.push(...witelsData[divisionName].map(witel => `('${witel}', ${divisionId})`));
+    }
+
+    if (witelsToInsert.length > 0) {
+      await connection.query(`
+        INSERT INTO witels (name, division_id)
+        VALUES ${witelsToInsert.join(',')}
+        ON DUPLICATE KEY UPDATE name = name
+      `);
     }
 
     await connection.execute(`
@@ -205,56 +210,6 @@ async function initializeDatabase() {
       )
     `);
 
-    // === Normalisasi kolom players agar index equality kepakai
-    const [pCols] = await connection.query("SHOW COLUMNS FROM players");
-    const pCol = Object.fromEntries(pCols.map(c => [c.Field, c]));
-
-    if (pCol.elearning_id && pCol.elearning_id.Null === "YES") {
-      await connection.query(`UPDATE players SET elearning_id = '' WHERE elearning_id IS NULL`);
-      await connection.query(`ALTER TABLE players MODIFY elearning_id VARCHAR(64) NOT NULL DEFAULT ''`);
-    }
-    if (pCol.elearning_type && pCol.elearning_type.Null === "YES") {
-      await connection.query(`UPDATE players SET elearning_type = '' WHERE elearning_type IS NULL`);
-      await connection.query(`ALTER TABLE players MODIFY elearning_type VARCHAR(64) NOT NULL DEFAULT ''`);
-    }
-
-    if (!pCol.mdl_user_id) {
-      await connection.query(`ALTER TABLE players ADD COLUMN mdl_user_id VARCHAR(64) NULL AFTER user_id`);
-      await connection.query(`CREATE INDEX idx_players_mdl_uid ON players (mdl_user_id)`);
-    }
-    if (!pCol.attempt_no) {
-      await connection.query(`ALTER TABLE players ADD COLUMN attempt_no INT NOT NULL DEFAULT 1 AFTER elearning_type`);
-    }
-    if (!pCol.status) {
-      await connection.query(`ALTER TABLE players ADD COLUMN status ENUM('in_progress','completed') NOT NULL DEFAULT 'in_progress' AFTER attempt_no`);
-    }
-
-    await connection.query(`UPDATE players SET attempt_no = 1 WHERE attempt_no IS NULL`);
-    try {
-      await connection.query(`
-        UPDATE players p
-        JOIN (
-          SELECT id,
-            ROW_NUMBER() OVER (
-              PARTITION BY user_id, COALESCE(mdl_user_id,''), COALESCE(event_tag,''), COALESCE(elearning_id,''), COALESCE(elearning_type,'')
-              ORDER BY created_at ASC, id ASC
-            ) AS rn
-          FROM players
-        ) x ON x.id = p.id
-        SET p.attempt_no = x.rn
-      `);
-    } catch { /* MySQL 5.7 tidak support window function, aman di-skip */ }
-
-    // Unique session
-    const [pIdx] = await connection.query("SHOW INDEX FROM players");
-    const hasUQ = pIdx.some(i => i.Key_name === "uq_players_session" && i.Non_unique === 0);
-    if (!hasUQ) {
-      await connection.query(`
-        ALTER TABLE players
-        ADD UNIQUE KEY uq_players_session (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no)
-      `);
-    }
-
     /* ---------- INDEX anti-FILESORT ---------- */
     if (!(await indexExists(connection, "players", "idx_players_user_id_id"))) {
       await connection.query(`CREATE INDEX idx_players_user_id_id ON players (user_id, id)`);
@@ -265,69 +220,6 @@ async function initializeDatabase() {
         ON players (user_id, event_tag, elearning_id, elearning_type, id)
       `);
     }
-    if (!(await indexExists(connection, "user_scores", "idx_us_user_id_id"))) {
-      await connection.query(`CREATE INDEX idx_us_user_id_id ON user_scores (user_id, id)`);
-    }
-    if (!(await indexExists(connection, "user_scores", "idx_us_user_filters_id"))) {
-      await connection.query(`
-        CREATE INDEX idx_us_user_filters_id
-        ON user_scores (user_id, event_tag, elearning_id, elearning_type, id)
-      `);
-    }
-
-    /* ---------- player_journals + scenes/dll ---------- */
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS player_journals (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        player_id INT NOT NULL,
-        game_stage VARCHAR(50),
-        content TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
-      )
-    `);
-
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS scenes (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_identity VARCHAR(50) UNIQUE,
-        stage VARCHAR(50),
-        scene_progress VARCHAR(50),
-        introduction_story TEXT,
-        knowledge_gain TEXT,
-        agent_ai_hint TEXT
-      )
-    `);
-
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS dialogues (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_id INT NOT NULL,
-        speaker_name VARCHAR(50),
-        narration_text TEXT,
-        FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
-      )
-    `);
-
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS decisions (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        scene_id INT NOT NULL,
-        question TEXT,
-        FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
-      )
-    `);
-
-    await connection.execute(`
-      CREATE TABLE IF NOT EXISTS decision_options (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        decision_id INT NOT NULL,
-        option_text TEXT,
-        score INT,
-        next_scene_identity VARCHAR(50),
-        FOREIGN KEY (decision_id) REFERENCES decisions(id) ON DELETE CASCADE
-      )
-    `);
 
     // seed badges
     const [badgeRows] = await connection.query("SELECT COUNT(*) AS count FROM badges");
