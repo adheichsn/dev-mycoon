@@ -30,8 +30,8 @@ async function pushScoreToMDL({ event_tag, elearning_id, elearning_type, mdl_use
         event_tag,
         elearning_id: String(elearning_id),
         elearning_type: elearning_type || "",
-        user_id: mdl_user_id,      // kompat lama
-        mdl_user_id: mdl_user_id,  // requirement baru
+        user_id: mdl_user_id,
+        mdl_user_id: mdl_user_id,
         score: Number(score) || 0,
     };
 
@@ -74,7 +74,6 @@ async function getUserFromSessionOrBearer(req) {
                 mdl_uid: decoded.mydigilearn_user_id || null,
             };
         } catch {
-            // ignore
         }
     }
 
@@ -107,7 +106,7 @@ export async function POST(req) {
     const ivca_company_result = b?.ivcaCompanyResult ?? null;
 
     /** ===== context resolve: body → cookie → last attempt → users table ===== */
-    const jar = cookies();
+    const jar = await cookies();
     let event_tag = (b?.eventTag ?? jar.get("event-tag")?.value ?? "").trim();
     let elearning_id = String(b?.elearningId ?? (jar.get("elearning-id")?.value ?? "")).trim();
     let elearning_type = (b?.elearningType ?? jar.get("elearning-type")?.value ?? "").trim();
@@ -135,10 +134,10 @@ export async function POST(req) {
         if (!event_tag || !elearning_id) {
             const [last] = await conn.query(
                 `SELECT event_tag, elearning_id, elearning_type
-           FROM players
-          WHERE user_id = ?
-          ORDER BY last_update DESC, id DESC
-          LIMIT 1`,
+                FROM players
+                WHERE user_id = ?
+                ORDER BY last_update DESC, id DESC
+                LIMIT 1`,
                 [user.id]
             );
             if (last?.length) {
@@ -160,14 +159,14 @@ export async function POST(req) {
         /** 1) INSERT attempt ke players (ikut simpan mdl_user_id & last_score = total) */
         const [ins] = await conn.query(
             `
-      INSERT INTO players (
-        user_id, mdl_user_id,
-        event_tag, elearning_id, elearning_type,
-        game_stage_progress, target_company_selected, ivca_company_result,
-        prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
-        scenario_json, last_stage, last_score, last_update
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-      `,
+            INSERT INTO players (
+            user_id, mdl_user_id,
+            event_tag, elearning_id, elearning_type,
+            game_stage_progress, target_company_selected, ivca_company_result,
+            prospecting_and_profiling_score, rapport_score, probing_score, solution_score, objection_and_closing_score,
+            scenario_json, last_stage, last_score, last_update
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+            `,
             [
                 user.id, mdl_user_id,
                 event_tag, elearning_id, elearning_type || null,
@@ -181,12 +180,12 @@ export async function POST(req) {
         /** 2) UPSERT best score */
         await conn.query(
             `
-      INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
-      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-      ON DUPLICATE KEY UPDATE
-        score = GREATEST(score, VALUES(score)),
-        timestamp = CURRENT_TIMESTAMP
-      `,
+            INSERT INTO user_scores (user_id, event_tag, elearning_id, elearning_type, score, timestamp)
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON DUPLICATE KEY UPDATE
+                score = GREATEST(score, VALUES(score)),
+                timestamp = CURRENT_TIMESTAMP
+            `,
             [user.id, event_tag, elearning_id, elearning_type || "", computedTotal]
         );
 
