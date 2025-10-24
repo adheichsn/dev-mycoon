@@ -8,26 +8,32 @@ import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
 import { normalizeGender } from "@/lib/gender";
 
-/** Utils */
+/* ------------ helpers ------------ */
 const isJwtLike = (s) => typeof s === "string" && s.split(".").length >= 3 && s.length > 20;
 const norm = (s) => String(s ?? "").trim().toLowerCase();
-
-function getLast(sp, k) {
+const getLast = (sp, k) => {
     const all = sp.getAll(k);
     return all.length ? all[all.length - 1] : null;
-}
+};
+
+// Pastikan semua value aman untuk JSON (bigint -> string, Date -> ISO)
+const toPlain = (obj) =>
+    JSON.parse(
+        JSON.stringify(obj, (_, v) =>
+            typeof v === "bigint" ? v.toString() :
+                v instanceof Date ? v.toISOString() : v
+        )
+    );
 
 async function findUserIdFromClaims(claims) {
     if (!claims || typeof claims !== "object") return null;
 
-    // 1) payload.id sebagai users.id lokal?
     const rawId = claims.id;
     if (rawId && /^\d+$/.test(String(rawId))) {
         const [[exists]] = await db.query(`SELECT id FROM users WHERE id = ? LIMIT 1`, [Number(rawId)]);
         if (exists) return Number(exists.id);
     }
 
-    // 2) mydigilearn_user_id
     const mdlUid =
         claims.mydigilearn_user_id ??
         claims["mydigilearn-user-id"] ??
@@ -41,7 +47,6 @@ async function findUserIdFromClaims(claims) {
         if (uByMdl) return Number(uByMdl.id);
     }
 
-    // 3) email
     if (claims.email) {
         const [[uByEmail]] = await db.query(
             `SELECT id FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
@@ -50,7 +55,6 @@ async function findUserIdFromClaims(claims) {
         if (uByEmail) return Number(uByEmail.id);
     }
 
-    // 4) nik
     if (claims.nik) {
         const [[uByNik]] = await db.query(
             `SELECT id FROM users WHERE LOWER(TRIM(nik)) = ? LIMIT 1`,
@@ -62,7 +66,6 @@ async function findUserIdFromClaims(claims) {
     return null;
 }
 
-/** (Opsional) Paksa sinkronisasi user dari token MDL via /api/auth/sso-login */
 async function ensureUserFromMdlToken({ slug, req }) {
     try {
         const origin = new URL(req.url).origin;
@@ -74,32 +77,23 @@ async function ensureUserFromMdlToken({ slug, req }) {
         });
         const j = await res.json().catch(() => ({}));
         if (res.ok && j?.data?.id) return Number(j.data.id);
-    } catch { /* ignore */ }
+    } catch { }
     return null;
 }
 
-/** Terjemahkan slug menjadi users.id */
 async function resolveUserId({ slug, req, ensure }) {
     const jwtSecret = process.env.NEXTAUTH_SECRET || "";
 
-    // /api/users/me/event-data -> ambil dari Authorization JIKA ADA
     if (slug === "me") {
         const { token } = await extractAuthToken(req).catch(() => ({ token: null }));
         return token?.id ? Number(token.id) : null;
     }
-
-    // /api/users/123/event-data
     if (/^\d+$/.test(slug)) return Number(slug);
 
-    // /api/users/<JWT>/event-data
     if (isJwtLike(slug)) {
         let payload = null;
-
-        try {
-            payload = jwtSecret ? jwt.verify(slug, jwtSecret) : jwt.decode(slug);
-        } catch {
-            try { payload = jwt.decode(slug); } catch { payload = null; }
-        }
+        try { payload = jwtSecret ? jwt.verify(slug, jwtSecret) : jwt.decode(slug); }
+        catch { try { payload = jwt.decode(slug); } catch { payload = null; } }
 
         const localFromId = await findUserIdFromClaims({ id: payload?.id });
         if (localFromId) return localFromId;
@@ -114,17 +108,17 @@ async function resolveUserId({ slug, req, ensure }) {
             if (mapped) return mapped;
         }
     }
-
     return null;
 }
 
 export async function GET(req, ctx) {
+    const url = new URL(req.url);
+    const DEBUG = url.searchParams.get("debug") === "1";
+
     try {
         const { slug } = await ctx.params;
 
-        const url = new URL(req.url);
         const ensure = getLast(url.searchParams, "ensure") === "1";
-
         const userId = await resolveUserId({ slug, req, ensure });
         if (!userId) {
             return NextResponse.json({ error: "Invalid or missing user identifier" }, { status: 400 });
@@ -147,7 +141,7 @@ export async function GET(req, ctx) {
         pSql += ` ORDER BY p.created_at DESC, p.id DESC`;
         const [players] = await db.query(pSql, pParams);
 
-        // --- user_scores
+        // --- scores
         let sSql = `SELECT us.* FROM user_scores us WHERE us.user_id = ?`;
         const sParams = [userId];
         if (event_tag) { sSql += ` AND us.event_tag = ?`; sParams.push(event_tag); }
@@ -156,7 +150,7 @@ export async function GET(req, ctx) {
         sSql += ` ORDER BY us.timestamp DESC, us.id DESC`;
         const [scores] = await db.query(sSql, sParams);
 
-        return NextResponse.json({
+        const body = toPlain({
             ok: true,
             user: {
                 id: user.id,
@@ -173,9 +167,17 @@ export async function GET(req, ctx) {
             players,
             scores,
             filters: { event_tag, elearning_id, elearning_type },
-        }, { headers: { "Cache-Control": "no-store" } });
+        });
+
+        return NextResponse.json(body, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
         console.error("GET /api/users/[slug]/event-data error:", e?.stack || e);
+        if (DEBUG) {
+            return NextResponse.json(
+                { error: e?.message || String(e), stack: e?.stack },
+                { status: 500 }
+            );
+        }
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
