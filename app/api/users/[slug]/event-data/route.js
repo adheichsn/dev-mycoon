@@ -1,3 +1,7 @@
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 import { NextResponse } from "next/server";
 import jwt from "jsonwebtoken";
 import { db } from "@/lib/db";
@@ -16,7 +20,7 @@ function getLast(sp, k) {
 async function findUserIdFromClaims(claims) {
     if (!claims || typeof claims !== "object") return null;
 
-    // 1) Jika payload.id kebetulan memang users.id lokal dan ada di DB
+    // 1) payload.id sebagai users.id lokal?
     const rawId = claims.id;
     if (rawId && /^\d+$/.test(String(rawId))) {
         const [[exists]] = await db.query(`SELECT id FROM users WHERE id = ? LIMIT 1`, [Number(rawId)]);
@@ -37,7 +41,7 @@ async function findUserIdFromClaims(claims) {
         if (uByMdl) return Number(uByMdl.id);
     }
 
-    // 3) email (dinormalisasi)
+    // 3) email
     if (claims.email) {
         const [[uByEmail]] = await db.query(
             `SELECT id FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1`,
@@ -46,7 +50,7 @@ async function findUserIdFromClaims(claims) {
         if (uByEmail) return Number(uByEmail.id);
     }
 
-    // 4) nik (dinormalisasi)
+    // 4) nik
     if (claims.nik) {
         const [[uByNik]] = await db.query(
             `SELECT id FROM users WHERE LOWER(TRIM(nik)) = ? LIMIT 1`,
@@ -78,7 +82,7 @@ async function ensureUserFromMdlToken({ slug, req }) {
 async function resolveUserId({ slug, req, ensure }) {
     const jwtSecret = process.env.NEXTAUTH_SECRET || "";
 
-    // /api/users/me/event-data  -> ambil dari Authorization
+    // /api/users/me/event-data -> ambil dari Authorization JIKA ADA
     if (slug === "me") {
         const { token } = await extractAuthToken(req).catch(() => ({ token: null }));
         return token?.id ? Number(token.id) : null;
@@ -91,22 +95,18 @@ async function resolveUserId({ slug, req, ensure }) {
     if (isJwtLike(slug)) {
         let payload = null;
 
-        // Coba verify (token internal). Kalau gagal, decode (anggap token MDL)
         try {
             payload = jwtSecret ? jwt.verify(slug, jwtSecret) : jwt.decode(slug);
         } catch {
             try { payload = jwt.decode(slug); } catch { payload = null; }
         }
 
-        // 1) Jika payload.id memang users.id lokal (divalidasi di DB)
         const localFromId = await findUserIdFromClaims({ id: payload?.id });
         if (localFromId) return localFromId;
 
-        // 2) Fallback mapping via mydigilearn_user_id → email → nik
         let mapped = await findUserIdFromClaims(payload);
         if (mapped) return mapped;
 
-        // 3) Jika ?ensure=1, sinkronkan dulu user lewat /api/auth/sso-login lalu coba lagi
         if (ensure) {
             const ensuredId = await ensureUserFromMdlToken({ slug, req });
             if (ensuredId) return ensuredId;
@@ -118,9 +118,9 @@ async function resolveUserId({ slug, req, ensure }) {
     return null;
 }
 
-export async function GET(req, { params }) {
+export async function GET(req, ctx) {
     try {
-        const { slug } = params; // <-- gak perlu await
+        const { slug } = await ctx.params;
 
         const url = new URL(req.url);
         const ensure = getLast(url.searchParams, "ensure") === "1";
@@ -130,14 +130,6 @@ export async function GET(req, { params }) {
             return NextResponse.json({ error: "Invalid or missing user identifier" }, { status: 400 });
         }
 
-        // Guard opsional: jika ada Authorization dan bukan admin, hanya boleh akses dirinya sendiri
-        try {
-            const { token } = await extractAuthToken(req);
-            if (token?.id && Number(token.id) !== Number(userId) && token?.role !== "admin") {
-                return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-            }
-        } catch { /* best-effort */ }
-
         const event_tag = getLast(url.searchParams, "event-tag");
         const elearning_id = getLast(url.searchParams, "elearning-id");
         const elearning_type = getLast(url.searchParams, "elearning-type");
@@ -146,7 +138,7 @@ export async function GET(req, { params }) {
         const [[user]] = await db.query(`SELECT * FROM users WHERE id = ? LIMIT 1`, [userId]);
         if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
-        // --- players (bisa difilter)
+        // --- players
         let pSql = `SELECT p.* FROM players p WHERE p.user_id = ?`;
         const pParams = [userId];
         if (event_tag) { pSql += ` AND p.event_tag = ?`; pParams.push(event_tag); }
@@ -155,7 +147,7 @@ export async function GET(req, { params }) {
         pSql += ` ORDER BY p.created_at DESC, p.id DESC`;
         const [players] = await db.query(pSql, pParams);
 
-        // --- user_scores (ringkasan skor terbaik)
+        // --- user_scores
         let sSql = `SELECT us.* FROM user_scores us WHERE us.user_id = ?`;
         const sParams = [userId];
         if (event_tag) { sSql += ` AND us.event_tag = ?`; sParams.push(event_tag); }
@@ -181,9 +173,9 @@ export async function GET(req, { params }) {
             players,
             scores,
             filters: { event_tag, elearning_id, elearning_type },
-        });
+        }, { headers: { "Cache-Control": "no-store" } });
     } catch (e) {
-        console.error("GET /api/users/[slug]/event-data error:", e);
+        console.error("GET /api/users/[slug]/event-data error:", e?.stack || e);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
     }
 }
