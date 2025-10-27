@@ -29,6 +29,7 @@ COPY --from=builder /app/public ./public
 
 # Copy other necessary files
 COPY script/init-db.js script/init-db.js
+copy lib ./lib
 
 # Install only production dependencies
 COPY package*.json ./
