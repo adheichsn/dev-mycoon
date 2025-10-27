@@ -28,7 +28,7 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 
 # Copy other necessary files
-COPY scripts/init-db.js scripts/init-db.js
+COPY script/init-db.js script/init-db.js
 
 # Install only production dependencies
 COPY package*.json ./
