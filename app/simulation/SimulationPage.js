@@ -1,8 +1,8 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 "use client";
 
-import { useEffect, useState, useRef } from "react";
-import ScoreSyncCard from "./ScoreSyncCard"; // ✅ tampilkan status score (bisa ditutup)
+import { useEffect, useRef, useState } from "react";
+import ScoreSyncCard from "./ScoreSyncCard";
 
 const FINISH_WORDS = new Set(["DONE", "END", "FINISH", "FINISHED", "COMPLETE", "COMPLETED"]);
 const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
@@ -13,7 +13,6 @@ function pick(obj, keys) {
     for (const k of keys) if (obj && obj[k] != null) return obj[k];
     return undefined;
 }
-
 function inferFromType(type) {
     if (!type || typeof type !== "string") return {};
     const parts = type.split(/[\s:_-]+/);
@@ -25,7 +24,6 @@ function inferFromType(type) {
     const stage = stageRaw ? stageRaw.toLowerCase() : undefined;
     return { stage, finished, isProgress, action };
 }
-
 function normalizeIncoming(data) {
     let stage = data.stage || data.Stage || data.scene || data.phase;
     let finished = data.finished ?? data.isFinished ?? data.done;
@@ -45,7 +43,6 @@ function normalizeIncoming(data) {
         payload,
     };
 }
-
 const stageAlias = (s) => {
     if (!s) return s;
     const x = String(s).toLowerCase();
@@ -74,11 +71,9 @@ export default function SimulationPage({
         elearnType: elearnType ?? null,
         mydigilearnUserId: mydigilearnUserId ?? null,
     });
-    const [scoreInfo, setScoreInfo] = useState(null); // ✅ tampilkan info sync ke user
-
+    const [scoreInfo, setScoreInfo] = useState(null); // muncul hanya setelah push
     const iframeRef = useRef(null);
 
-    // Simpan ke localStorage helper
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
             try {
@@ -87,14 +82,13 @@ export default function SimulationPage({
         }
     };
 
-    // 🧠 Step 1: Resolve token + context
+    // Resolve token + context: props → localStorage
     useEffect(() => {
         let tok = accessToken || null;
         try {
             tok = tok || localStorage.getItem("accessToken") || localStorage.getItem("access_token");
         } catch { }
 
-        // Context fallback dari localStorage
         let eTag = ctx.eventTag;
         let eId = ctx.elearnId;
         let eType = ctx.elearnType;
@@ -112,12 +106,7 @@ export default function SimulationPage({
         } catch { }
 
         setAuthToken(tok || null);
-        setCtx({
-            eventTag: eTag,
-            elearnId: eId,
-            elearnType: eType,
-            mydigilearnUserId: mdl,
-        });
+        setCtx({ eventTag: eTag, elearnId: eId, elearnType: eType, mydigilearnUserId: mdl });
 
         write("accessToken", tok || accessToken);
         write("user_id", userId);
@@ -129,34 +118,30 @@ export default function SimulationPage({
             write("mydigilearn-user-id", mdl);
             write("mydigilearn_user_id", mdl);
         }
-
         setReady(true);
     }, [accessToken, userId, email]);
 
-    // 🧠 Step 2: ensure session (dan resume)
+    // ensure / resume session
     useEffect(() => {
         if (!ready) return;
         if (!authToken || !ctx.eventTag || !ctx.elearnId) return;
 
         (async () => {
+            // coba gunakan player id yang tersimpan
             const prevId = localStorage.getItem("activePlayerId");
-
-            // coba resume dulu
             if (prevId) {
-                const res = await fetch(`/api/event/resume?id=${prevId}`, {
-                    headers: { Authorization: `Bearer ${authToken}` },
-                });
-                if (res.ok) {
-                    const j = await res.json();
-                    if (j.session) {
-                        setPlayer(j.session);
-                        return;
-                    }
-                }
+                // optional: kalau kamu punya endpoint /api/event/resume, bisa dipakai di sini
+                // kalau tidak ada, biarkan ensure yang akan mengadopsi sesi orphan
             }
 
-            // kalau gak ada, ensure baru
-            const url = `/api/event/ensure?event-tag=${encodeURIComponent(ctx.eventTag)}&elearning-id=${encodeURIComponent(ctx.elearnId)}&elearning-type=${encodeURIComponent(ctx.elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(ctx.mydigilearnUserId || "")}`;
+            const url = `/api/event/ensure?event-tag=${encodeURIComponent(
+                ctx.eventTag
+            )}&elearning-id=${encodeURIComponent(
+                ctx.elearnId
+            )}&elearning-type=${encodeURIComponent(
+                ctx.elearnType || ""
+            )}&mydigilearn-user-id=${encodeURIComponent(ctx.mydigilearnUserId || "")}`;
+
             const res = await fetch(url, {
                 method: "POST",
                 headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
@@ -164,26 +149,37 @@ export default function SimulationPage({
             const data = await res.json().catch(() => ({}));
             if (data?.session) {
                 setPlayer(data.session);
-                localStorage.setItem("activePlayerId", String(data.session.id));
+                try {
+                    localStorage.setItem("activePlayerId", String(data.session.id));
+                } catch { }
             }
         })();
     }, [ready, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
 
-    // Token helper
-    const getTok = () => authToken || localStorage.getItem("accessToken");
+    const getTok = () =>
+        authToken || (typeof window !== "undefined" && localStorage.getItem("accessToken"));
 
-    // 🧩 send stage progress
     const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
         const tok = getTok();
         if (!player?.id || !tok) return;
         await fetch(`/api/event/stage`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
-            body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished }),
+            body: JSON.stringify({
+                player_id: player.id,
+                stage,
+                score,
+                maxScore,
+                payload,
+                finished: !!finished,
+                // kirim context juga sebagai hint (server akan abaikan jika sudah ada)
+                event_tag: ctx.eventTag,
+                elearning_id: ctx.elearnId,
+                elearning_type: ctx.elearnType,
+            }),
         });
     };
 
-    // 🏁 complete and reset (push ke MDL)
     const completeAndReset = async () => {
         const tok = getTok();
         if (!player?.id || !tok) return null;
@@ -193,24 +189,23 @@ export default function SimulationPage({
             body: JSON.stringify({ player_id: player.id }),
         });
         const data = await res.json().catch(() => ({}));
-        if (data?.ok) {
-            setScoreInfo({
-                ok: true,
-                message: "Skor berhasil disinkronkan ke MyDigiLearn!",
-                time: new Date().toLocaleTimeString(),
-            });
-        } else {
-            setScoreInfo({
-                ok: false,
-                message: "Gagal menyinkronkan skor ke MyDigiLearn.",
-                time: new Date().toLocaleTimeString(),
-            });
+        setScoreInfo({
+            ok: !!data?.pushed,
+            message: data?.pushed
+                ? "Skor berhasil disinkronkan ke MyDigiLearn!"
+                : (data?.error || "Gagal menyinkronkan skor ke MyDigiLearn."),
+            time: new Date().toLocaleTimeString(),
+        });
+        if (data?.new_session) {
+            setPlayer(data.new_session);
+            try {
+                localStorage.setItem("activePlayerId", String(data.new_session.id));
+            } catch { }
         }
-        if (data?.new_session) setPlayer(data.new_session);
         return data;
     };
 
-    // Buffer event progress (debounce)
+    // Debounce tick
     const tickTimer = useRef(null);
     const buffered = useRef(null);
     const sendStageDebounced = (data) => {
@@ -224,7 +219,7 @@ export default function SimulationPage({
         }, 700);
     };
 
-    // 🧭 listener dari game (postMessage)
+    // Listener message dari game
     useEffect(() => {
         const handler = async (e) => {
             const d = e.data || {};
@@ -234,7 +229,6 @@ export default function SimulationPage({
             const stg = stageAlias(stage);
             if (!stg) return;
 
-            // game kirim ALL_DONE
             if (stg === "all" || String(d.type || "").toUpperCase() === "ALL_DONE") {
                 await completeAndReset();
                 if (iframeRef.current?.contentWindow) {
@@ -256,9 +250,11 @@ export default function SimulationPage({
 
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
-    }, [player, authToken]);
+    }, [player, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType]);
 
-    const gamePath = encodeURI("/Game-based-learning-corpu (10272025 1602)/index.html");
+    const gamePath = encodeURI(
+        "/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html"
+    );
     const canRenderGame = ready && !!authToken;
 
     return (
@@ -276,6 +272,7 @@ export default function SimulationPage({
                 <div className="flex items-center justify-center w-full h-full">Loading…</div>
             )}
 
+            {/* ScoreSyncCard muncul hanya setelah push/complete */}
             <ScoreSyncCard info={scoreInfo} onClose={() => setScoreInfo(null)} />
         </div>
     );
