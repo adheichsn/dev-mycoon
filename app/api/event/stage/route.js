@@ -36,7 +36,7 @@ function mapStageToColumn(stageKey) {
         case "probing": return "probing_score";
         case "solution": return "solution_score";
         case "objectionandclosing": return "objection_and_closing_score";
-        case "finish": return "last_score";
+        case "finish": return "last_score"; // biasanya Unity tidak kirim score di FINISH, tapi kita tetap mapping
         default: return null;
     }
 }
@@ -72,7 +72,6 @@ export async function PATCH(req) {
                 elearning_type: player.elearning_type ?? "",
                 mdl_user_id: player.mdl_user_id || (u?.mydigilearn_user_id || null),
             };
-            // Hanya update bila ada perubahan
             if (
                 patchCtx.event_tag !== player.event_tag ||
                 patchCtx.elearning_id !== player.elearning_id ||
@@ -95,10 +94,12 @@ export async function PATCH(req) {
 
         const stageKey = normStage(stage);
         const col = mapStageToColumn(stageKey);
+        const numericScore = Number(score);
+        const numericMax = Number(maxScore);
 
-        // Update kolom ringkas per-stage bila ada skor
-        if (col && Number.isFinite(Number(score))) {
-            await db.query(`UPDATE players SET \`${col}\`=? WHERE id=?`, [Number(score), player_id]);
+        // Update kolom ringkas per-stage bila ada skor dari Unity
+        if (col && Number.isFinite(numericScore)) {
+            await db.query(`UPDATE players SET \`${col}\`=? WHERE id=?`, [numericScore, player_id]);
         }
 
         // Simpan snapshot ke scenario_json
@@ -106,16 +107,15 @@ export async function PATCH(req) {
             stages: {
                 [stageKey || String(stage).toLowerCase()]: {
                     updated_at: new Date().toISOString(),
-                    ...(Number.isFinite(Number(score)) ? { score: Number(score) } : {}),
-                    ...(Number.isFinite(Number(maxScore)) ? { maxScore: Number(maxScore) } : {}),
+                    ...(Number.isFinite(numericScore) ? { score: numericScore } : {}),
+                    ...(Number.isFinite(numericMax) ? { maxScore: numericMax } : {}),
                     ...(payload ? { payload } : {}),
                     ...(finished ? { finished: true, finished_at: new Date().toISOString() } : {}),
                 },
             },
             last_stage: stageKey || String(stage).toLowerCase(),
         });
-
-        // Update progress singkat
+        
         await db.query(
             `UPDATE players SET game_stage_progress=? WHERE id=?`,
             [finished ? `${stageKey}_finished` : `${stageKey}_in_progress`, player_id]
@@ -136,8 +136,13 @@ export async function PATCH(req) {
         );
         const totalScore = Number(sum?.total || 0);
 
-        // Push ke MDL sekali saja saat FINISH & score valid > 0 & context lengkap
+        // 🆕 Pastikan last_score otomatis terisi total saat FINISH
         const isFinish = stageKey === "finish";
+        if (isFinish && totalScore > 0) {
+            await db.query(`UPDATE players SET last_score=? WHERE id=?`, [totalScore, player_id]);
+        }
+
+        // Push ke MDL sekali saja saat FINISH & score valid > 0 & context lengkap
         const contextOk =
             !!(player.event_tag && player.elearning_id && (player.elearning_type ?? "") !== "" && player.mdl_user_id);
 
