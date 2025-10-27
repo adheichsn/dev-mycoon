@@ -253,7 +253,7 @@ export default function SimulationPage({
     }, [player, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType]);
 
     const gamePath = encodeURI(
-        "/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html"
+        "/Game-based-learning-corpu (10272025 1602)/index.html"
     );
     const canRenderGame = ready && !!authToken;
 
