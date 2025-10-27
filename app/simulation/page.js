@@ -16,13 +16,22 @@ export const revalidate = 0;
 
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
-export default async function Page({ searchParams }) {
-    const hdrs = headers();
+export default async function Page(props) {
+    const sp = (await props.searchParams) || {};
+    const hdrs = await headers();
+
     const referer = hdrs.get("referer") || "";
     const origin = hdrs.get("origin") || "";
     const secFetchSite = hdrs.get("sec-fetch-site") || "";
-    const fromMDL = MDL.some((o) => referer.startsWith(o) || origin === o);
-    const embedMode = fromMDL || searchParams?.embed === "1" || secFetchSite === "cross-site";
+
+    const fromMDL = MDL.some(
+        (o) => referer.startsWith(o) || origin === o
+    );
+
+    const embedMode =
+        fromMDL ||
+        sp?.embed === "1" ||
+        secFetchSite === "cross-site";
 
     const session = await getServerSession(authOptions);
 
@@ -30,8 +39,7 @@ export default async function Page({ searchParams }) {
         redirect("/pages/login");
     }
 
-    // Kita tidak lagi kirim accessToken via SSR.
-    const props = {
+    const propsToClient = {
         accessToken: null,
         userId: session?.user?.id ? String(session.user.id) : null,
         email: session?.user?.email ?? null,
@@ -46,7 +54,7 @@ export default async function Page({ searchParams }) {
         <div>
             <Navbar />
             <div className="min-h-screen">
-                <SimulationPage {...props} />
+                <SimulationPage {...propsToClient} />
             </div>
             <Footer />
         </div>

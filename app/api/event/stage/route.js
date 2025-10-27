@@ -6,8 +6,11 @@ import { pushMyCoonScore } from "@/lib/mdl";
 async function mergeScenarioJson(playerId, patch) {
     await db.query(
         `UPDATE players
-        SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON)),
-            last_update = NOW()
+        SET scenario_json = JSON_MERGE_PATCH(
+            COALESCE(scenario_json, JSON_OBJECT()),
+            ?
+        ),
+        last_update = NOW()
         WHERE id = ?`,
         [JSON.stringify(patch), playerId]
     );
