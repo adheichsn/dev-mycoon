@@ -2,22 +2,10 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import ScoreSyncCard from "./ScoreSyncCard";
+import ScoreSyncCard from "./ScoreSyncCard"; // ✅ tampilkan status score (bisa ditutup)
 
-const FINISH_WORDS = new Set([
-    "DONE",
-    "END",
-    "FINISH",
-    "FINISHED",
-    "COMPLETE",
-    "COMPLETED",
-]);
-const PROGRESS_WORDS = new Set([
-    "TICK",
-    "UPDATE",
-    "PROGRESS",
-    "STEP",
-]);
+const FINISH_WORDS = new Set(["DONE", "END", "FINISH", "FINISHED", "COMPLETE", "COMPLETED"]);
+const PROGRESS_WORDS = new Set(["TICK", "UPDATE", "PROGRESS", "STEP"]);
 const SCORE_KEYS = ["score", "currentScore", "value"];
 const MAX_KEYS = ["maxScore", "total", "max"];
 
@@ -38,39 +26,26 @@ function inferFromType(type) {
     return { stage, finished, isProgress, action };
 }
 
-// normalisasi event message dari Unity iframe → bentuk { stage, finished, score, maxScore, payload }
 function normalizeIncoming(data) {
     let stage = data.stage || data.Stage || data.scene || data.phase;
     let finished = data.finished ?? data.isFinished ?? data.done;
-
     const inf = inferFromType(data.type);
     if (!stage && inf.stage) stage = inf.stage;
-    if (finished == null && (inf.finished || inf.isProgress))
-        finished = !!inf.finished;
-
+    if (finished == null && (inf.finished || inf.isProgress)) finished = !!inf.finished;
     const score =
-        data.score ??
-        pick(data, SCORE_KEYS) ??
-        (data.payload && pick(data.payload, SCORE_KEYS));
+        data.score ?? pick(data, SCORE_KEYS) ?? (data.payload && pick(data.payload, SCORE_KEYS));
     const maxScore =
-        data.maxScore ??
-        pick(data, MAX_KEYS) ??
-        (data.payload && pick(data.payload, MAX_KEYS));
-    const payload =
-        data.payload ?? data.data ?? data.details ?? data;
-
+        data.maxScore ?? pick(data, MAX_KEYS) ?? (data.payload && pick(data.payload, MAX_KEYS));
+    const payload = data.payload ?? data.data ?? data.details ?? data;
     return {
         stage,
         finished: !!finished,
         score: Number.isFinite(score) ? Number(score) : undefined,
-        maxScore: Number.isFinite(maxScore)
-            ? Number(maxScore)
-            : undefined,
+        maxScore: Number.isFinite(maxScore) ? Number(maxScore) : undefined,
         payload,
     };
 }
 
-// map nama stage kasar dari game → nama stage yang dipakai backend
 const stageAlias = (s) => {
     if (!s) return s;
     const x = String(s).toLowerCase();
@@ -82,7 +57,7 @@ const stageAlias = (s) => {
 };
 
 export default function SimulationPage({
-    accessToken, // bisa null, nanti fallback ke localStorage
+    accessToken,
     userId,
     email,
     eventTag,
@@ -90,153 +65,36 @@ export default function SimulationPage({
     elearnType,
     mydigilearnUserId,
 }) {
-    // apakah context/token sudah disiapkan
     const [ready, setReady] = useState(false);
-
-    // data session "players" dari backend
     const [player, setPlayer] = useState(null);
-
-    // auth token internal (dari SSO -> /api/auth/sso-login)
     const [authToken, setAuthToken] = useState(accessToken || null);
-
-    // context MDL
     const [ctx, setCtx] = useState({
         eventTag: eventTag ?? null,
         elearnId: elearnId ?? null,
         elearnType: elearnType ?? null,
         mydigilearnUserId: mydigilearnUserId ?? null,
     });
+    const [scoreInfo, setScoreInfo] = useState(null); // ✅ tampilkan info sync ke user
 
-    // status sinkronisasi skor (dari /api/event/status)
-    // {
-    //   player_id,
-    //   status,
-    //   lastScore,
-    //   pushed,
-    //   pushedAt,
-    //   pushResponse,
-    //   context: { event_tag, elearning_id, elearning_type }
-    // }
-    const [syncStatus, setSyncStatus] = useState(null);
-
-    // apakah panel status aktif
-    const [cardOpen, setCardOpen] = useState(true);
-
-    // apakah panel status lagi di-minimize (bubble mode)
-    // default: true ⇒ pas awal user cuma lihat bubble "Lihat status skor"
-    const [minimized, setMinimized] = useState(true);
-
-    // ref ke iframe Unity
     const iframeRef = useRef(null);
 
-    // helper kecil buat nulis localStorage dengan aman
+    // Simpan ke localStorage helper
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
             try {
                 localStorage.setItem(k, String(v));
-            } catch {
-                /* ignore */
-            }
+            } catch { }
         }
     };
 
-    // dapetin token auth yang paling update
-    const getTok = () =>
-        authToken ||
-        (typeof window !== "undefined" &&
-            localStorage.getItem("accessToken"));
-
-    // ambil status sinkronisasi score dari backend supaya bisa ditampilin di card/bubble
-    async function refreshSyncStatus(currentPlayerId) {
-        const tok = getTok();
-        if (!currentPlayerId || !tok) return;
-
-        try {
-            const qs = new URLSearchParams({
-                player_id: String(currentPlayerId),
-            });
-            const res = await fetch(`/api/event/status?${qs}`, {
-                headers: { Authorization: `Bearer ${tok}` },
-                cache: "no-store",
-            });
-
-            const json = await res.json().catch(() => ({}));
-            if (json?.ok && json.data) {
-                setSyncStatus(json.data);
-
-                // tandai bahwa status available, tapi JANGAN buka card gede otomatis.
-                // jadi defaultnya tetap bubble.
-                setCardOpen(true);
-                setMinimized(true);
-            }
-        } catch (err) {
-            console.error("refreshSyncStatus error:", err);
-        }
-    }
-
-    // manual retry: dorong score lagi ke MDL pakai /api/event/complete
-    async function retrySend() {
-        const tok = getTok();
-        if (!player?.id || !tok) return;
-
-        const oldPlayerId = player.id;
-
-        const res = await fetch(`/api/event/complete`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${tok}`,
-            },
-            body: JSON.stringify({ player_id: oldPlayerId }),
-        });
-
-        const json = await res.json().catch(() => ({}));
-
-        // server bikin attempt baru → update player state kita
-        if (json?.new_session) {
-            setPlayer(json.new_session);
-        }
-
-        // refresh status push utk session yang barusan kita complete
-        await refreshSyncStatus(oldPlayerId);
-
-        // abis retry kita balik ke mode bubble supaya gak ganggu gameplay
-        setCardOpen(true);
-        setMinimized(true);
-    }
-
-    /**
-     * STEP 1:
-     * Resolve token dan context:
-     * - props (SSR) → fallback URL (?token=...) → fallback localStorage
-     * lalu simpan lagi ke localStorage agar persist
-     */
+    // 🧠 Step 1: Resolve token + context
     useEffect(() => {
         let tok = accessToken || null;
+        try {
+            tok = tok || localStorage.getItem("accessToken") || localStorage.getItem("access_token");
+        } catch { }
 
-        // coba ambil token dari URL (?token=xxx)
-        if (!tok) {
-            try {
-                const u = new URL(window.location.href);
-                const qt = u.searchParams.get("token");
-                if (qt) tok = qt;
-            } catch {
-                /* ignore */
-            }
-        }
-
-        // fallback localStorage
-        if (!tok) {
-            try {
-                tok =
-                    localStorage.getItem("accessToken") ||
-                    localStorage.getItem("access_token");
-            } catch {
-                /* ignore */
-            }
-        }
-
-        // context dari props/URL/localStorage
+        // Context fallback dari localStorage
         let eTag = ctx.eventTag;
         let eId = ctx.elearnId;
         let eType = ctx.elearnType;
@@ -251,9 +109,7 @@ export default function SimulationPage({
                     localStorage.getItem("mydigilearn-user-id") ||
                     localStorage.getItem("mydigilearn_user_id") ||
                     null;
-        } catch {
-            /* ignore */
-        }
+        } catch { }
 
         setAuthToken(tok || null);
         setCtx({
@@ -263,7 +119,6 @@ export default function SimulationPage({
             mydigilearnUserId: mdl,
         });
 
-        // persist lagi ke localStorage biar konsisten
         write("accessToken", tok || accessToken);
         write("user_id", userId);
         write("user_email", email);
@@ -278,151 +133,84 @@ export default function SimulationPage({
         setReady(true);
     }, [accessToken, userId, email]);
 
-    /**
-     * STEP 2:
-     * Ensure session player:
-     * - POST /api/event/ensure?event-tag=...&elearning-id=...&...
-     * - kalau 401 → tukar token via /api/auth/sso-login
-     * - simpan session player
-     * - panggil refreshSyncStatus(player.id)
-     */
+    // 🧠 Step 2: ensure session (dan resume)
     useEffect(() => {
         if (!ready) return;
         if (!authToken || !ctx.eventTag || !ctx.elearnId) return;
 
         (async () => {
-            const url = `/api/event/ensure?event-tag=${encodeURIComponent(
-                ctx.eventTag
-            )}&elearning-id=${encodeURIComponent(
-                ctx.elearnId
-            )}&elearning-type=${encodeURIComponent(
-                ctx.elearnType || ""
-            )}&mydigilearn-user-id=${encodeURIComponent(
-                ctx.mydigilearnUserId || ""
-            )}`;
+            const prevId = localStorage.getItem("activePlayerId");
 
-            let tok = authToken;
-            let res = await fetch(url, {
-                method: "POST",
-                headers: tok ? { Authorization: `Bearer ${tok}` } : {},
-            });
-
-            // auth token kedaluwarsa? tukar ulang
-            if (res.status === 401) {
-                const x = await fetch("/api/auth/sso-login", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ token: tok }),
+            // coba resume dulu
+            if (prevId) {
+                const res = await fetch(`/api/event/resume?id=${prevId}`, {
+                    headers: { Authorization: `Bearer ${authToken}` },
                 });
-                const j = await x.json().catch(() => ({}));
-
-                if (x.ok && j?.data?.token) {
-                    tok = j.data.token;
-                    setAuthToken(tok);
-                    try {
-                        localStorage.setItem("accessToken", tok);
-                    } catch {
-                        /* ignore */
+                if (res.ok) {
+                    const j = await res.json();
+                    if (j.session) {
+                        setPlayer(j.session);
+                        return;
                     }
-
-                    res = await fetch(url, {
-                        method: "POST",
-                        headers: { Authorization: `Bearer ${tok}` },
-                    });
                 }
             }
 
+            // kalau gak ada, ensure baru
+            const url = `/api/event/ensure?event-tag=${encodeURIComponent(ctx.eventTag)}&elearning-id=${encodeURIComponent(ctx.elearnId)}&elearning-type=${encodeURIComponent(ctx.elearnType || "")}&mydigilearn-user-id=${encodeURIComponent(ctx.mydigilearnUserId || "")}`;
+            const res = await fetch(url, {
+                method: "POST",
+                headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+            });
             const data = await res.json().catch(() => ({}));
-
             if (data?.session) {
                 setPlayer(data.session);
-                // load sync status utk sesi ini
-                await refreshSyncStatus(data.session.id);
+                localStorage.setItem("activePlayerId", String(data.session.id));
             }
         })();
-    }, [
-        ready,
-        authToken,
-        ctx.eventTag,
-        ctx.elearnId,
-        ctx.elearnType,
-        ctx.mydigilearnUserId,
-    ]);
+    }, [ready, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
 
-    /**
-     * Kirim progres stage ke backend (/api/event/stage).
-     * Kalau "finished", backend bisa langsung nyoba push score ke MDL,
-     * jadi habis itu kita refresh status card.
-     */
-    const sendStage = async ({
-        stage,
-        score,
-        maxScore,
-        payload,
-        finished,
-    }) => {
+    // Token helper
+    const getTok = () => authToken || localStorage.getItem("accessToken");
+
+    // 🧩 send stage progress
+    const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
         const tok = getTok();
         if (!player?.id || !tok) return;
-
         await fetch(`/api/event/stage`, {
             method: "PATCH",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${tok}`,
-            },
-            body: JSON.stringify({
-                player_id: player.id,
-                stage,
-                score,
-                maxScore,
-                payload,
-                finished: !!finished,
-            }),
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ player_id: player.id, stage, score, maxScore, payload, finished }),
         });
-
-        if (finished) {
-            await refreshSyncStatus(player.id);
-        }
     };
 
-    /**
-     * ALL_DONE → game selesai total (bukan cuma satu stage).
-     * Kita panggil /api/event/complete buat:
-     * - mark completed
-     * - push score fallback
-     * - bikin attempt baru
-     * Setelah itu kita refresh status sync pakai player lama.
-     */
+    // 🏁 complete and reset (push ke MDL)
     const completeAndReset = async () => {
         const tok = getTok();
         if (!player?.id || !tok) return null;
-
-        const finishedPlayerId = player.id;
-
         const res = await fetch(`/api/event/complete`, {
             method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                Authorization: `Bearer ${tok}`,
-            },
-            body: JSON.stringify({ player_id: finishedPlayerId }),
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+            body: JSON.stringify({ player_id: player.id }),
         });
-
         const data = await res.json().catch(() => ({}));
-
-        if (data?.new_session) {
-            setPlayer(data.new_session);
+        if (data?.ok) {
+            setScoreInfo({
+                ok: true,
+                message: "Skor berhasil disinkronkan ke MyDigiLearn!",
+                time: new Date().toLocaleTimeString(),
+            });
+        } else {
+            setScoreInfo({
+                ok: false,
+                message: "Gagal menyinkronkan skor ke MyDigiLearn.",
+                time: new Date().toLocaleTimeString(),
+            });
         }
-
-        await refreshSyncStatus(finishedPlayerId);
-
+        if (data?.new_session) setPlayer(data.new_session);
         return data;
     };
 
-    /**
-     * Debounce spam update dari game (progress tick),
-     * supaya kita gak nyerang /api/event/stage tiap frame.
-     */
+    // Buffer event progress (debounce)
     const tickTimer = useRef(null);
     const buffered = useRef(null);
     const sendStageDebounced = (data) => {
@@ -436,143 +224,59 @@ export default function SimulationPage({
         }, 700);
     };
 
-    /**
-     * Listener postMessage dari Unity iframe.
-     * - stage progress (TICK / UPDATE / PROGRESS) → debounced
-     * - stage finished → kirim langsung
-     * - ALL_DONE → completeAndReset() dan reset game
-     */
+    // 🧭 listener dari game (postMessage)
     useEffect(() => {
         const handler = async (e) => {
             const d = e.data || {};
-            const {
-                stage,
-                finished,
-                score,
-                maxScore,
-                payload,
-            } = normalizeIncoming(d);
+            const { stage, finished, score, maxScore, payload } = normalizeIncoming(d);
             if (!stage && !d.type) return;
 
             const stg = stageAlias(stage);
+            if (!stg) return;
 
-            // "ALL_DONE" berarti gameplay beres total
-            if (
-                stg === "all" ||
-                String(d.type || "").toUpperCase() === "ALL_DONE"
-            ) {
+            // game kirim ALL_DONE
+            if (stg === "all" || String(d.type || "").toUpperCase() === "ALL_DONE") {
                 await completeAndReset();
-
-                // kirim sinyal balik supaya unity bisa reset
                 if (iframeRef.current?.contentWindow) {
-                    iframeRef.current.contentWindow.postMessage(
-                        { type: "RESET_CONFIRMED" },
-                        "*"
-                    );
+                    iframeRef.current.contentWindow.postMessage({ type: "RESET_CONFIRMED" }, "*");
                 }
                 return;
             }
 
-            if (!stg) return;
-
             const typeUp = String(d.type || "").toUpperCase();
             const isTick =
-                typeUp.includes("TICK") ||
-                typeUp.includes("PROGRESS") ||
-                typeUp.includes("UPDATE");
+                typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
 
             if (!finished && isTick) {
-                return sendStageDebounced({
-                    stage: stg,
-                    score,
-                    maxScore,
-                    payload,
-                    finished,
-                });
+                return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
             }
 
-            await sendStage({
-                stage: stg,
-                score,
-                maxScore,
-                payload,
-                finished,
-            });
+            await sendStage({ stage: stg, score, maxScore, payload, finished });
         };
 
         window.addEventListener("message", handler);
         return () => window.removeEventListener("message", handler);
     }, [player, authToken]);
 
-    const gamePath = encodeURI(
-        "/Game-based-learning-corpu (10252025 1441)/index.html"
-    );
-
-    // jangan render iframe sebelum token siap
+    const gamePath = encodeURI("/Game-based-learning-corpu (10272025 1602)/index.html");
     const canRenderGame = ready && !!authToken;
 
     return (
-        <div className="w-screen h-screen overflow-x-hidden overflow-y-hidden m-0 p-0 relative">
+        <div className="w-screen h-screen overflow-hidden relative">
             {canRenderGame ? (
-                <>
-                    <iframe
-                        ref={iframeRef}
-                        src={gamePath}
-                        className="absolute top-0 left-0 w-full h-full border-none"
-                        allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; xr-spatial-tracking"
-                        allowFullScreen
-                        title="Unity WebGL Fullscreen"
-                    />
-
-                    {/* CARD BESAR (detail status sinkronisasi skor) */}
-                    {syncStatus && cardOpen && !minimized && (
-                        <ScoreSyncCard
-                            lastScore={syncStatus.lastScore}
-                            pushed={syncStatus.pushed}
-                            pushedAt={syncStatus.pushedAt}
-                            pushResponse={syncStatus.pushResponse}
-                            onRetry={retrySend}
-                            onClose={() => {
-                                // klik X → jadi bubble kecil
-                                setMinimized(true);
-                            }}
-                        />
-                    )}
-
-                    {/* BUBBLE KECIL di pojok kanan bawah */}
-                    {syncStatus && minimized && (
-                        <button
-                            onClick={() => {
-                                // klik bubble → buka card besar
-                                setMinimized(false);
-                                setCardOpen(true);
-                            }}
-                            style={{
-                                position: "absolute",
-                                right: 16,
-                                bottom: 16,
-                                zIndex: 1000,
-                                background: "#1976d2",
-                                color: "#fff",
-                                borderRadius: "8px",
-                                border: "none",
-                                fontSize: "12px",
-                                fontWeight: 600,
-                                padding: "8px 12px",
-                                boxShadow:
-                                    "0 8px 24px rgba(0,0,0,0.18), 0 2px 4px rgba(0,0,0,0.12)",
-                                cursor: "pointer",
-                            }}
-                        >
-                            Lihat status skor
-                        </button>
-                    )}
-                </>
+                <iframe
+                    ref={iframeRef}
+                    src={gamePath}
+                    className="absolute top-0 left-0 w-full h-full border-none"
+                    allow="fullscreen; autoplay; clipboard-read; clipboard-write; gamepad; xr-spatial-tracking"
+                    allowFullScreen
+                    title="Unity WebGL Fullscreen"
+                />
             ) : (
-                <div className="flex items-center justify-center w-full h-full">
-                    Loading…
-                </div>
+                <div className="flex items-center justify-center w-full h-full">Loading…</div>
             )}
+
+            <ScoreSyncCard info={scoreInfo} onClose={() => setScoreInfo(null)} />
         </div>
     );
 }
