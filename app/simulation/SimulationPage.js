@@ -53,6 +53,20 @@ const stageAlias = (s) => {
     return x;
 };
 
+// ambil token dari localStorage (dipakai Unity)
+const getTokenFromLS = () => {
+    try {
+        return (
+            localStorage.getItem("mycoon_token") ||
+            localStorage.getItem("accessToken") ||
+            localStorage.getItem("access_token") ||
+            null
+        );
+    } catch {
+        return null;
+    }
+};
+
 export default function SimulationPage({
     accessToken,
     userId,
@@ -65,44 +79,44 @@ export default function SimulationPage({
     const [ready, setReady] = useState(false);
     const [player, setPlayer] = useState(null);
     const [authToken, setAuthToken] = useState(accessToken || null);
+    const [tokenReady, setTokenReady] = useState(false);
+
     const [ctx, setCtx] = useState({
         eventTag: eventTag ?? null,
         elearnId: elearnId ?? null,
         elearnType: elearnType ?? null,
         mydigilearnUserId: mydigilearnUserId ?? null,
     });
-    const [scoreInfo, setScoreInfo] = useState(null); // muncul hanya setelah push
+    const [scoreInfo, setScoreInfo] = useState(null);
     const iframeRef = useRef(null);
 
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
-            try {
-                localStorage.setItem(k, String(v));
-            } catch { }
+            try { localStorage.setItem(k, String(v)); } catch { }
         }
     };
 
-    // Resolve token + context: props → localStorage
+    // seed token & context dari props / localStorage
     useEffect(() => {
         let tok = accessToken || null;
         try {
-            tok = tok || localStorage.getItem("accessToken") || localStorage.getItem("access_token");
+            tok =
+                tok ||
+                localStorage.getItem("mycoon_token") ||
+                localStorage.getItem("accessToken") ||
+                localStorage.getItem("access_token");
         } catch { }
 
-        let eTag = ctx.eventTag;
-        let eId = ctx.elearnId;
-        let eType = ctx.elearnType;
-        let mdl = ctx.mydigilearnUserId;
+        let eTag = eventTag ?? null;
+        let eId = elearnId ?? null;
+        let eType = elearnType ?? null;
+        let mdl = mydigilearnUserId ?? null;
 
         try {
             if (!eTag) eTag = localStorage.getItem("event-tag") || null;
             if (!eId) eId = localStorage.getItem("elearning-id") || null;
             if (!eType) eType = localStorage.getItem("elearning-type") || null;
-            if (!mdl)
-                mdl =
-                    localStorage.getItem("mydigilearn-user-id") ||
-                    localStorage.getItem("mydigilearn_user_id") ||
-                    null;
+            if (!mdl) mdl = localStorage.getItem("mydigilearn-user-id") || localStorage.getItem("mydigilearn_user_id") || null;
         } catch { }
 
         setAuthToken(tok || null);
@@ -114,50 +128,73 @@ export default function SimulationPage({
         write("event-tag", eTag);
         write("elearning-id", eId);
         write("elearning-type", eType);
-        if (mdl) {
-            write("mydigilearn-user-id", mdl);
-            write("mydigilearn_user_id", mdl);
-        }
+        if (mdl) { write("mydigilearn-user-id", mdl); write("mydigilearn_user_id", mdl); }
         setReady(true);
-    }, [accessToken, userId, email]);
+    }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
-    // ensure / resume session
+    // tunggu token dari Unity sebelum panggil /ensure
     useEffect(() => {
         if (!ready) return;
-        if (!authToken || !ctx.eventTag || !ctx.elearnId) return;
+        const first = authToken || getTokenFromLS();
+        if (first) {
+            setAuthToken(first);
+            setTokenReady(true);
+            return;
+        }
+        let tries = 0;
+        const iv = setInterval(() => {
+            const tok = getTokenFromLS();
+            if (tok) {
+                setAuthToken(tok);
+                setTokenReady(true);
+                clearInterval(iv);
+            } else if (++tries > 20) {
+                clearInterval(iv);
+                setTokenReady(false);
+            }
+        }, 400);
+        return () => clearInterval(iv);
+    }, [ready, authToken]);
+
+    const getTok = () => (typeof window !== "undefined" && getTokenFromLS()) || authToken;
+
+    // ensure – hanya jalan ketika token & context siap
+    useEffect(() => {
+        if (!ready) return;
+        if (!ctx.eventTag || !ctx.elearnId) return;
+        if (!tokenReady) return;
 
         (async () => {
-            // coba gunakan player id yang tersimpan
-            const prevId = localStorage.getItem("activePlayerId");
-            if (prevId) {
-                // optional: kalau kamu punya endpoint /api/event/resume, bisa dipakai di sini
-                // kalau tidak ada, biarkan ensure yang akan mengadopsi sesi orphan
+            const tok = getTok();
+            if (!tok) return;
+
+            const url =
+                `/api/event/ensure?event-tag=${encodeURIComponent(ctx.eventTag)}` +
+                `&elearning-id=${encodeURIComponent(ctx.elearnId)}` +
+                `&elearning-type=${encodeURIComponent(ctx.elearnType || "")}` +
+                `&mydigilearn-user-id=${encodeURIComponent(ctx.mydigilearnUserId || "")}`;
+
+            const call = async () =>
+                fetch(url, { method: "POST", headers: { Authorization: `Bearer ${tok}` } });
+
+            let res = await call();
+            if (!res.ok) {
+                await new Promise((r) => setTimeout(r, 1000));
+                res = await call();
+            }
+            if (!res.ok) {
+                const text = await res.text().catch(() => "");
+                console.warn("ensure failed:", res.status, text);
+                return;
             }
 
-            const url = `/api/event/ensure?event-tag=${encodeURIComponent(
-                ctx.eventTag
-            )}&elearning-id=${encodeURIComponent(
-                ctx.elearnId
-            )}&elearning-type=${encodeURIComponent(
-                ctx.elearnType || ""
-            )}&mydigilearn-user-id=${encodeURIComponent(ctx.mydigilearnUserId || "")}`;
-
-            const res = await fetch(url, {
-                method: "POST",
-                headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
-            });
             const data = await res.json().catch(() => ({}));
             if (data?.session) {
                 setPlayer(data.session);
-                try {
-                    localStorage.setItem("activePlayerId", String(data.session.id));
-                } catch { }
+                try { localStorage.setItem("activePlayerId", String(data.session.id)); } catch { }
             }
         })();
-    }, [ready, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
-
-    const getTok = () =>
-        authToken || (typeof window !== "undefined" && localStorage.getItem("accessToken"));
+    }, [ready, tokenReady, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
 
     const sendStage = async ({ stage, score, maxScore, payload, finished }) => {
         const tok = getTok();
@@ -172,7 +209,7 @@ export default function SimulationPage({
                 maxScore,
                 payload,
                 finished: !!finished,
-                // kirim context juga sebagai hint (server akan abaikan jika sudah ada)
+                // hint context; server hanya isi bila masih kosong
                 event_tag: ctx.eventTag,
                 elearning_id: ctx.elearnId,
                 elearning_type: ctx.elearnType,
@@ -193,14 +230,12 @@ export default function SimulationPage({
             ok: !!data?.pushed,
             message: data?.pushed
                 ? "Skor berhasil disinkronkan ke MyDigiLearn!"
-                : (data?.error || "Gagal menyinkronkan skor ke MyDigiLearn."),
+                : data?.error || "Gagal menyinkronkan skor ke MyDigiLearn.",
             time: new Date().toLocaleTimeString(),
         });
         if (data?.new_session) {
             setPlayer(data.new_session);
-            try {
-                localStorage.setItem("activePlayerId", String(data.new_session.id));
-            } catch { }
+            try { localStorage.setItem("activePlayerId", String(data.new_session.id)); } catch { }
         }
         return data;
     };
@@ -238,13 +273,11 @@ export default function SimulationPage({
             }
 
             const typeUp = String(d.type || "").toUpperCase();
-            const isTick =
-                typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
+            const isTick = typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
 
             if (!finished && isTick) {
                 return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
             }
-
             await sendStage({ stage: stg, score, maxScore, payload, finished });
         };
 
@@ -252,10 +285,8 @@ export default function SimulationPage({
         return () => window.removeEventListener("message", handler);
     }, [player, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType]);
 
-    const gamePath = encodeURI(
-        "/Game-based-learning-corpu (10272025 1602)/index.html"
-    );
-    const canRenderGame = ready && !!authToken;
+    const gamePath = encodeURI("/Game-based-learning-corpu (10272025 1602)/index.html");
+    const canRenderGame = ready && (tokenReady || !!authToken);
 
     return (
         <div className="w-screen h-screen overflow-hidden relative">
@@ -271,8 +302,6 @@ export default function SimulationPage({
             ) : (
                 <div className="flex items-center justify-center w-full h-full">Loading…</div>
             )}
-
-            {/* ScoreSyncCard muncul hanya setelah push/complete */}
             <ScoreSyncCard info={scoreInfo} onClose={() => setScoreInfo(null)} />
         </div>
     );

@@ -5,7 +5,6 @@ import { pushMyCoonScore } from "@/lib/mdl";
 
 export const dynamic = "force-dynamic";
 
-// JSON merge helper (tanpa CAST(? AS JSON) → aman MariaDB)
 async function mergeScenarioJson(playerId, patch) {
     await db.query(
         `
@@ -13,7 +12,7 @@ async function mergeScenarioJson(playerId, patch) {
     SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), ?),
         last_update = NOW()
     WHERE id = ?
-    `,
+  `,
         [JSON.stringify(patch), playerId]
     );
 }
@@ -60,23 +59,21 @@ export async function PATCH(req) {
             return NextResponse.json({ error: "Session not in progress" }, { status: 400 });
         }
 
-        // ====== Auto-fix konteks TANPA overwrite dengan string kosong ======
-        // Ambil fallback MDL UID dari tabel users
+        // Auto-fix konteks tanpa meng-overwrite string kosong
         const [[u]] = await db.query(
             `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
             [player.user_id]
         );
-
         await db.query(
             `
-            UPDATE players
-            SET
-            event_tag      = IFNULL(NULLIF(?, ''), event_tag),
-            elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
-            elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
-            mdl_user_id    = IFNULL(?, mdl_user_id)
-            WHERE id = ?
-            `,
+      UPDATE players
+      SET
+        event_tag      = IFNULL(NULLIF(?, ''), event_tag),
+        elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
+        elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
+        mdl_user_id    = IFNULL(?, mdl_user_id)
+      WHERE id = ?
+    `,
             [
                 player.event_tag || "",
                 player.elearning_id || "",
@@ -85,25 +82,20 @@ export async function PATCH(req) {
                 player.id,
             ]
         );
-
-        // refresh object player setelah update
         {
             const [[p2]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [player.id]);
             if (p2) Object.assign(player, p2);
         }
-        // ================================================================
 
         const stageKey = normStage(stage);
         const col = mapStageToColumn(stageKey);
         const numericScore = Number(score);
         const numericMax = Number(maxScore);
 
-        // Update skor per-stage bila ada angka valid
         if (col && Number.isFinite(numericScore)) {
             await db.query(`UPDATE players SET \`${col}\`=? WHERE id=?`, [numericScore, player_id]);
         }
 
-        // Simpan snapshot ke scenario_json
         await mergeScenarioJson(player_id, {
             stages: {
                 [stageKey || String(stage).toLowerCase()]: {
@@ -122,29 +114,26 @@ export async function PATCH(req) {
             [finished ? `${stageKey}_finished` : `${stageKey}_in_progress`, player_id]
         );
 
-        // === Rehitung total dan SELALU sinkronkan last_score ===
+        // Rehitung total & selalu sinkronkan last_score
         const [[sum]] = await db.query(
             `
-            SELECT
-            COALESCE(prospecting_and_profiling_score,0)
-            + COALESCE(rapport_score,0)
-            + COALESCE(probing_score,0)
-            + COALESCE(solution_score,0)
-            + COALESCE(objection_and_closing_score,0) AS total
-            FROM players WHERE id=? LIMIT 1
-            `,
+      SELECT
+        COALESCE(prospecting_and_profiling_score,0)
+      + COALESCE(rapport_score,0)
+      + COALESCE(probing_score,0)
+      + COALESCE(solution_score,0)
+      + COALESCE(objection_and_closing_score,0) AS total
+      FROM players WHERE id=? LIMIT 1
+      `,
             [player_id]
         );
         const totalScore = Number(sum?.total || 0);
-
-        // selalu isi last_score dengan total terbaru
         await db.query(`UPDATE players SET last_score=? WHERE id=?`, [totalScore, player_id]);
 
         const isFinish = stageKey === "finish";
 
-        // Push ke MDL hanya saat finish & context lengkap
-        const contextOk =
-            !!(player.event_tag && player.elearning_id && (player.elearning_type ?? "") !== "" && player.mdl_user_id);
+        // Push saat finish + context lengkap
+        const contextOk = !!(player.event_tag && player.elearning_id && (player.elearning_type ?? "") !== "" && player.mdl_user_id);
 
         if (finished && isFinish && totalScore > 0 && contextOk) {
             const resp = await pushMyCoonScore({
