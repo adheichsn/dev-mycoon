@@ -17,7 +17,7 @@ export async function POST(req) {
         const [[p]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [player_id]);
         if (!p || p.user_id !== token.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-        // Pastikan context MDL lengkap
+        // Pastikan context MDL lengkap (ambil fallback bila perlu)
         let event_tag = p.event_tag || "";
         let elearning_id = p.elearning_id || "";
         let elearning_type = p.elearning_type ?? "";
@@ -32,7 +32,6 @@ export async function POST(req) {
         }
 
         if (!event_tag || !elearning_id) {
-            // coba adopsi context dari sesi terbaru yang sudah berkonteks
             const [[ctx]] = await db.query(
                 `
         SELECT event_tag, elearning_id, elearning_type, mdl_user_id
@@ -50,7 +49,7 @@ export async function POST(req) {
             }
         }
 
-        // Hitung final score
+        // Hitung final score: gunakan last_score jika ada; jika null hitung total
         const finalScore =
             Number.isFinite(Number(p.last_score)) && Number(p.last_score) > 0
                 ? Number(p.last_score)
@@ -64,20 +63,19 @@ export async function POST(req) {
             return NextResponse.json({ error: "No valid score to push" }, { status: 400 });
         }
 
-        // Update context ke row kalau ada perbaikan
-        if (
-            event_tag !== (p.event_tag || "") ||
-            elearning_id !== (p.elearning_id || "") ||
-            (elearning_type ?? "") !== (p.elearning_type ?? "") ||
-            mdl_user_id !== (p.mdl_user_id || null)
-        ) {
-            await db.query(
-                `UPDATE players SET event_tag=?, elearning_id=?, elearning_type=?, mdl_user_id=? WHERE id=?`,
-                [event_tag, elearning_id, elearning_type ?? "", mdl_user_id, p.id]
-            );
-        }
+        // Update context ke row tapi jangan overwrite dengan kosong
+        await db.query(
+            `
+      UPDATE players SET
+        event_tag      = IFNULL(NULLIF(?, ''), event_tag),
+        elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
+        elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
+        mdl_user_id    = IFNULL(?, mdl_user_id)
+      WHERE id=?
+      `,
+            [event_tag, elearning_id, (elearning_type ?? ''), mdl_user_id, p.id]
+        );
 
-        // Guard context lengkap
         const contextOk = !!(event_tag && elearning_id && (elearning_type ?? "") !== "" && mdl_user_id);
         let resp = { ok: false, status: 400, json: { message: "missing context" } };
 
@@ -106,6 +104,7 @@ export async function POST(req) {
             [
                 JSON.stringify({
                     summary: {
+                        mdl_score_payload: resp?.payload || null,
                         mdl_score_pushed: pushedOk,
                         mdl_score_pushed_at: new Date().toISOString(),
                         mdl_score_push_response: {
@@ -120,7 +119,7 @@ export async function POST(req) {
             ]
         );
 
-        // (opsional) buat attempt baru agar siap next run
+        // (opsional) siapkan attempt baru
         let new_session = null;
         try {
             const [ins2] = await db.query(
@@ -142,7 +141,7 @@ export async function POST(req) {
             const [[ns]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [ins2.insertId]);
             new_session = ns || null;
         } catch {
-            // jika DB tidak punya kolom attempt_no, bagian ini aman di-skip
+            // kalau kolom attempt_no tidak ada, aman di-skip
         }
 
         return NextResponse.json({
