@@ -3,6 +3,16 @@ import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
 import { pushMyCoonScore } from "@/lib/mdl";
 
+function sumStageScoresFromPlayerRow(p) {
+    return (
+        (Number(p.prospecting_and_profiling_score) || 0) +
+        (Number(p.rapport_score) || 0) +
+        (Number(p.probing_score) || 0) +
+        (Number(p.solution_score) || 0) +
+        (Number(p.objection_and_closing_score) || 0)
+    );
+}
+
 export async function POST(req) {
     try {
         const { token } = await extractAuthToken(req);
@@ -16,50 +26,88 @@ export async function POST(req) {
             return NextResponse.json({ error: "Missing player_id" }, { status: 400 });
         }
 
-        // ambil data player
+        // ambil data pemain
         const [[p]] = await db.query(
-            `SELECT * FROM players WHERE id = ? LIMIT 1`,
+            `SELECT *
+            FROM players
+            WHERE id = ?
+            LIMIT 1`,
             [player_id]
         );
         if (!p || p.user_id !== token.id) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
-        // mark status completed
+        // mark session ini completed
         await db.query(
-            `UPDATE players
-       SET status = 'completed',
-           last_update = NOW()
-       WHERE id = ?`,
+            `
+            UPDATE players
+            SET status = 'completed',
+                last_update = NOW()
+            WHERE id = ?
+            `,
             [player_id]
         );
 
-        // cek apakah kita udah pernah push score
+        // cek apakah sudah pernah push skor
         const [[jf]] = await db.query(
             `
-      SELECT
-        JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.mdl_score_pushed') AS pushed,
-        JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.stages.finish.score') AS finish_score
-      FROM players
-      WHERE id = ?
-      `,
+            SELECT
+                JSON_EXTRACT(
+                COALESCE(scenario_json, JSON_OBJECT()),
+            '$.summary.mdl_score_pushed'
+            ) AS pushed,
+                JSON_EXTRACT(
+            COALESCE(scenario_json, JSON_OBJECT()),
+            '$.stages.finish.score'
+            ) AS finish_score
+            FROM players
+            WHERE id = ?
+            `,
             [player_id]
         );
 
-        const pushed = jf?.pushed === 1 || jf?.pushed === true;
-        const score = Number.isFinite(Number(jf?.finish_score))
-            ? Number(jf.finish_score)
-            : Number(p.last_score || 0);
+        const pushedAlready =
+            jf?.pushed === 1 || jf?.pushed === true;
 
-        if (!pushed && Number.isFinite(score)) {
-            // ambil mdl_user_id
+        let finishScoreNum = undefined;
+        if (jf?.finish_score !== undefined && jf?.finish_score !== null) {
+            const n = Number(jf.finish_score);
+            if (Number.isFinite(n)) finishScoreNum = n;
+        }
+
+        let finalScore =
+            Number.isFinite(finishScoreNum) ? finishScoreNum : undefined;
+
+        if (!Number.isFinite(finalScore)) {
+            const summed = sumStageScoresFromPlayerRow(p);
+            if (Number.isFinite(summed) && summed > 0) {
+                finalScore = summed;
+            }
+        }
+
+        if (!Number.isFinite(finalScore)) {
+            if (Number.isFinite(Number(p.last_score))) {
+                finalScore = Number(p.last_score);
+            }
+        }
+
+        if (!Number.isFinite(finalScore)) {
+            finalScore = 0;
+        }
+
+        // push ke MDL kalau belum pernah
+        if (!pushedAlready && Number.isFinite(finalScore)) {
+            // ambil mydigilearn_user_id
             let mdlUid = p.mdl_user_id || null;
             if (!mdlUid) {
                 const [[u]] = await db.query(
-                    `SELECT mydigilearn_user_id
-           FROM users
-           WHERE id = ?
-           LIMIT 1`,
+                    `
+                    SELECT mydigilearn_user_id
+                    FROM users
+                    WHERE id = ?
+                    LIMIT 1
+                    `,
                     [p.user_id]
                 );
                 mdlUid = u?.mydigilearn_user_id || null;
@@ -71,18 +119,19 @@ export async function POST(req) {
                 elearning_type: p.elearning_type || "",
                 user_id: p.user_id,
                 mdl_user_id: mdlUid,
-                score: Number(score),
+                score: Number(finalScore),
             });
 
+            // simpen log push ke scenario_json.summary supaya bisa dicek di UI bubble
             await db.query(
                 `
-        UPDATE players
-        SET scenario_json = JSON_MERGE_PATCH(
-          COALESCE(scenario_json, JSON_OBJECT()),
-          ?
-        )
-        WHERE id = ?
-        `,
+                UPDATE players
+                SET scenario_json = JSON_MERGE_PATCH(
+                COALESCE(scenario_json, JSON_OBJECT()),
+                ?
+                )
+                WHERE id = ?
+                `,
                 [
                     JSON.stringify({
                         summary: {
@@ -101,23 +150,23 @@ export async function POST(req) {
             );
         }
 
-        // bikin attempt baru untuk next run
+        // bikin attempt baru for next try
         await db.query(
             `
-      INSERT INTO players
-      (
-        user_id,
-        mdl_user_id,
-        event_tag,
-        elearning_id,
-        elearning_type,
-        attempt_no,
-        status,
-        game_stage_progress,
-        scenario_json
-      )
-      VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())
-      `,
+            INSERT INTO players
+            (
+                user_id,
+                mdl_user_id,
+                event_tag,
+                elearning_id,
+                elearning_type,
+                attempt_no,
+                status,
+                game_stage_progress,
+                scenario_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'in_progress', NULL, JSON_OBJECT())
+            `,
             [
                 p.user_id,
                 p.mdl_user_id,
