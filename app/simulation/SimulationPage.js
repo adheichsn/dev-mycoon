@@ -90,9 +90,14 @@ export default function SimulationPage({
     const [scoreInfo, setScoreInfo] = useState(null);
     const iframeRef = useRef(null);
 
+    // NEW: cegah /ensure dipanggil ganda
+    const ensureOnceRef = useRef(false);
+
     const write = (k, v) => {
         if (v !== undefined && v !== null && v !== "") {
-            try { localStorage.setItem(k, String(v)); } catch { }
+            try {
+                localStorage.setItem(k, String(v));
+            } catch { }
         }
     };
 
@@ -116,7 +121,11 @@ export default function SimulationPage({
             if (!eTag) eTag = localStorage.getItem("event-tag") || null;
             if (!eId) eId = localStorage.getItem("elearning-id") || null;
             if (!eType) eType = localStorage.getItem("elearning-type") || null;
-            if (!mdl) mdl = localStorage.getItem("mydigilearn-user-id") || localStorage.getItem("mydigilearn_user_id") || null;
+            if (!mdl)
+                mdl =
+                    localStorage.getItem("mydigilearn-user-id") ||
+                    localStorage.getItem("mydigilearn_user_id") ||
+                    null;
         } catch { }
 
         setAuthToken(tok || null);
@@ -128,7 +137,10 @@ export default function SimulationPage({
         write("event-tag", eTag);
         write("elearning-id", eId);
         write("elearning-type", eType);
-        if (mdl) { write("mydigilearn-user-id", mdl); write("mydigilearn_user_id", mdl); }
+        if (mdl) {
+            write("mydigilearn-user-id", mdl);
+            write("mydigilearn_user_id", mdl);
+        }
         setReady(true);
     }, [accessToken, userId, email, eventTag, elearnId, elearnType, mydigilearnUserId]);
 
@@ -158,15 +170,20 @@ export default function SimulationPage({
 
     const getTok = () => (typeof window !== "undefined" && getTokenFromLS()) || authToken;
 
-    // ensure – hanya jalan ketika token & context siap
+    // ensure – hanya jalan ketika token & context siap, DAN hanya sekali
     useEffect(() => {
         if (!ready) return;
         if (!ctx.eventTag || !ctx.elearnId) return;
         if (!tokenReady) return;
+        if (ensureOnceRef.current) return;         // ⬅️ kunci anti-ganda
+        ensureOnceRef.current = true;
 
         (async () => {
             const tok = getTok();
-            if (!tok) return;
+            if (!tok) {
+                ensureOnceRef.current = false;
+                return;
+            }
 
             const url =
                 `/api/event/ensure?event-tag=${encodeURIComponent(ctx.eventTag)}` +
@@ -179,19 +196,22 @@ export default function SimulationPage({
 
             let res = await call();
             if (!res.ok) {
-                await new Promise((r) => setTimeout(r, 1000));
+                await new Promise((r) => setTimeout(r, 800));
                 res = await call();
             }
             if (!res.ok) {
                 const text = await res.text().catch(() => "");
                 console.warn("ensure failed:", res.status, text);
+                ensureOnceRef.current = false; // izinkan coba lagi nanti
                 return;
             }
 
             const data = await res.json().catch(() => ({}));
             if (data?.session) {
                 setPlayer(data.session);
-                try { localStorage.setItem("activePlayerId", String(data.session.id)); } catch { }
+                try {
+                    localStorage.setItem("activePlayerId", String(data.session.id));
+                } catch { }
             }
         })();
     }, [ready, tokenReady, ctx.eventTag, ctx.elearnId, ctx.elearnType, ctx.mydigilearnUserId]);
@@ -235,7 +255,11 @@ export default function SimulationPage({
         });
         if (data?.new_session) {
             setPlayer(data.new_session);
-            try { localStorage.setItem("activePlayerId", String(data.new_session.id)); } catch { }
+            try {
+                localStorage.setItem("activePlayerId", String(data.new_session.id));
+            } catch { }
+            // reset agar /ensure untuk sesi baru bisa jalan lagi
+            ensureOnceRef.current = false;
         }
         return data;
     };
@@ -273,7 +297,8 @@ export default function SimulationPage({
             }
 
             const typeUp = String(d.type || "").toUpperCase();
-            const isTick = typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
+            const isTick =
+                typeUp.includes("TICK") || typeUp.includes("PROGRESS") || typeUp.includes("UPDATE");
 
             if (!finished && isTick) {
                 return sendStageDebounced({ stage: stg, score, maxScore, payload, finished });
