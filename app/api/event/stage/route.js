@@ -115,8 +115,7 @@ export async function PATCH(req) {
             },
             last_stage: stageKey || String(stage).toLowerCase(),
         });
-
-        // Update progress singkat
+        
         await db.query(
             `UPDATE players SET game_stage_progress=? WHERE id=?`,
             [finished ? `${stageKey}_finished` : `${stageKey}_in_progress`, player_id]
