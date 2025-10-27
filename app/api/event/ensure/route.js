@@ -2,12 +2,14 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
 
-function getParam(url, ...keys) {
+export const dynamic = "force-dynamic";
+
+function gv(sp, ...keys) {
     for (const k of keys) {
-        const v = url.searchParams.get(k);
-        if (v) return v;
+        const v = sp.get(k);
+        if (v != null) return String(v);
     }
-    return null;
+    return "";
 }
 
 export async function POST(req) {
@@ -15,69 +17,105 @@ export async function POST(req) {
         const { token } = await extractAuthToken(req);
         if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-        const url = new URL(req.url);
-        const event_tag = getParam(url, "event-tag", "event_tag", "eventTag");
-        const elearning_id = getParam(url, "elearning-id", "elearning_id", "elearningId");
-        const elearning_type = getParam(url, "elearning-type", "elearning_type", "elearningType");
-        const mdl_user_id = getParam(url, "mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId");
+        const sp = new URL(req.url).searchParams;
 
-        if (!event_tag || !elearning_id) {
-            return NextResponse.json({ error: "Missing event context" }, { status: 400 });
-        }
+        // Ambil context dari query; normalisasi ke string ('' utk kosong)
+        const ctx = {
+            event_tag: gv(sp, "event-tag", "event_tag", "eventTag") || "",
+            elearning_id: gv(sp, "elearning-id", "elearning_id", "elearningId") || "",
+            elearning_type: gv(sp, "elearning-type", "elearning_type", "elearningType") || "",
+            mdl_user_id: gv(sp, "mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId") || "",
+        };
 
-        // 1️⃣ coba cari session aktif dengan context ini
-        const [existing] = await db.query(
-            `SELECT * FROM players
-            WHERE user_id = ? AND COALESCE(event_tag,'') = ? AND COALESCE(elearning_id,'') = ?
-            ORDER BY id DESC LIMIT 1`,
-            [token.id, event_tag, elearning_id]
-        );
-
-        let session = existing?.[0] || null;
-
-        // 2️⃣ kalau gak ada, cari session "orphan" (tanpa context)
-        if (!session) {
-            const [orphans] = await db.query(
-                `SELECT * FROM players
-                WHERE user_id = ?
-                    AND (event_tag IS NULL OR event_tag = '')
-                    AND (elearning_id IS NULL OR elearning_id = '')
-                ORDER BY id DESC LIMIT 1`,
+        // Fallback mdl_user_id dari tabel users bila kosong
+        if (!ctx.mdl_user_id) {
+            const [[u]] = await db.query(
+                `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
                 [token.id]
             );
-            const orphan = orphans?.[0];
-            if (orphan) {
-                await db.query(
-                    `UPDATE players SET event_tag=?, elearning_id=?, elearning_type=?, mdl_user_id=?
-                    WHERE id=?`,
-                    [event_tag, elearning_id, elearning_type, mdl_user_id, orphan.id]
-                );
-                const [[upd]] = await db.query(`SELECT * FROM players WHERE id=?`, [orphan.id]);
-                session = upd;
-            }
+            if (u?.mydigilearn_user_id) ctx.mdl_user_id = String(u.mydigilearn_user_id);
         }
 
-        // 3️⃣ kalau tetap gak ada, buat session baru
-        if (!session) {
+        // 1) Jika ada orphan (tanpa context) yang SUDAH PUNYA skor, adopsi context ke situ
+        const [[orphan]] = await db.query(
+            `
+      SELECT *
+      FROM players
+      WHERE user_id=?
+        AND (event_tag IS NULL OR event_tag = '')
+        AND (elearning_id IS NULL OR elearning_id = '')
+        AND (elearning_type IS NULL OR elearning_type = '')
+        AND (
+          COALESCE(prospecting_and_profiling_score,0)
+          + COALESCE(rapport_score,0)
+          + COALESCE(probing_score,0)
+          + COALESCE(solution_score,0)
+          + COALESCE(objection_and_closing_score,0)
+        ) > 0
+      ORDER BY id DESC
+      LIMIT 1
+      `,
+            [token.id]
+        );
+
+        if (orphan) {
             await db.query(
-                `INSERT INTO players (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, status)
-                VALUES (?, ?, ?, ?, ?, 'in_progress')`,
-                [token.id, mdl_user_id, event_tag, elearning_id, elearning_type]
+                `
+        UPDATE players
+        SET event_tag=?, elearning_id=?, elearning_type=?, mdl_user_id=?
+        WHERE id=?
+        `,
+                [ctx.event_tag, ctx.elearning_id, ctx.elearning_type, ctx.mdl_user_id || null, orphan.id]
             );
-            const [newRow] = await db.query(
-                `SELECT * FROM players WHERE user_id=? AND event_tag=? AND elearning_id=? ORDER BY id DESC LIMIT 1`,
-                [token.id, event_tag, elearning_id]
-            );
-            session = newRow?.[0] || null;
+            const [[updated]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [orphan.id]);
+            return NextResponse.json({ ok: true, session: updated, reused: true, adopted: true });
         }
 
-        // 4️⃣ update mdl_user_id kalau ada tapi di DB masih kosong
-        if (session && !session.mdl_user_id && mdl_user_id) {
-            await db.query(`UPDATE players SET mdl_user_id=? WHERE id=?`, [mdl_user_id, session.id]);
-            session.mdl_user_id = mdl_user_id;
+        // 2) Jika sudah ada sesi in_progress dg context sama → pakai itu (dan isi field context yang kosong)
+        const [[existing]] = await db.query(
+            `
+      SELECT * FROM players
+      WHERE user_id=?
+        AND COALESCE(event_tag,'') = ?
+        AND COALESCE(elearning_id,'') = ?
+        AND COALESCE(elearning_type,'') = ?
+        AND status='in_progress'
+      ORDER BY id DESC
+      LIMIT 1
+      `,
+            [token.id, ctx.event_tag, ctx.elearning_id, ctx.elearning_type]
+        );
+
+        if (existing) {
+            const patch = {};
+            if (!existing.mdl_user_id && ctx.mdl_user_id) patch.mdl_user_id = ctx.mdl_user_id;
+            if (!existing.event_tag && ctx.event_tag) patch.event_tag = ctx.event_tag;
+            if (!existing.elearning_id && ctx.elearning_id) patch.elearning_id = ctx.elearning_id;
+            if (!existing.elearning_type && ctx.elearning_type) patch.elearning_type = ctx.elearning_type;
+            if (Object.keys(patch).length) {
+                await db.query(`UPDATE players SET ? WHERE id=?`, [patch, existing.id]);
+            }
+            return NextResponse.json({
+                ok: true,
+                session: { ...existing, ...patch },
+                reused: true,
+                adopted: false,
+            });
         }
 
-        return NextResponse.json({ ok: true, session });
+        // 3) Kalau belum ada apa-apa → buat sesi baru lengkap dengan context
+        const [ins] = await db.query(
+            `
+            INSERT INTO players
+            (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, scenario_json)
+            VALUES
+            (?, ?, ?, ?, ?, 1, 'in_progress', JSON_OBJECT())
+            `,
+            [token.id, ctx.mdl_user_id || null, ctx.event_tag, ctx.elearning_id, ctx.elearning_type]
+        );
+
+        const [[created]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [ins.insertId]);
+        return NextResponse.json({ ok: true, session: created, reused: false, adopted: false });
     } catch (e) {
         console.error("POST /api/event/ensure error:", e);
         return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
