@@ -1,4 +1,3 @@
-// /app/api/event/ensure/route.js
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
@@ -27,6 +26,12 @@ export async function POST(req) {
             mdl_user_id: gv(sp, "mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId") || "",
         };
 
+        // ❗ wajib ada minimal event_tag & elearning_id (hindari orphan)
+        if (!ctx.event_tag || !ctx.elearning_id) {
+            return NextResponse.json({ error: "Missing context (event_tag/elearning_id)" }, { status: 400 });
+        }
+
+        // Fallback mdl_user_id dari users bila kosong
         if (!ctx.mdl_user_id) {
             const [[u]] = await db.query(
                 `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
@@ -35,10 +40,11 @@ export async function POST(req) {
             if (u?.mydigilearn_user_id) ctx.mdl_user_id = String(u.mydigilearn_user_id);
         }
 
-        // 1) Adopsi orphan (punya skor tapi context kosong)
+        // 1) Adopsi orphan yang sudah punya skor
         const [[orphan]] = await db.query(
             `
-      SELECT * FROM players
+      SELECT *
+      FROM players
       WHERE user_id=?
         AND (event_tag IS NULL OR event_tag = '')
         AND (elearning_id IS NULL OR elearning_id = '')
@@ -73,7 +79,7 @@ export async function POST(req) {
             return NextResponse.json({ ok: true, session: updated, reused: true, adopted: true });
         }
 
-        // 2) Pakai sesi in_progress dg context sama (lengkapi kalau ada yang kosong)
+        // 2) Reuse sesi in_progress dengan context sama
         const [[existing]] = await db.query(
             `
       SELECT * FROM players
@@ -91,27 +97,27 @@ export async function POST(req) {
         if (existing) {
             await db.query(
                 `
-                UPDATE players SET
-                event_tag      = IFNULL(NULLIF(?, ''), event_tag),
-                elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
-                elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
-                mdl_user_id    = IFNULL(?, mdl_user_id)
-                WHERE id=?
-                `,
+        UPDATE players SET
+          event_tag      = IFNULL(NULLIF(?, ''), event_tag),
+          elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
+          elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
+          mdl_user_id    = IFNULL(?, mdl_user_id)
+        WHERE id=?
+        `,
                 [ctx.event_tag, ctx.elearning_id, ctx.elearning_type, ctx.mdl_user_id || null, existing.id]
             );
             const [[refreshed]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [existing.id]);
             return NextResponse.json({ ok: true, session: refreshed, reused: true, adopted: false });
         }
 
-        // 3) Buat sesi baru
+        // 3) Buat sesi baru (context lengkap)
         const [ins] = await db.query(
             `
-            INSERT INTO players
-            (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, scenario_json)
-            VALUES
-            (?, ?, ?, ?, ?, 1, 'in_progress', JSON_OBJECT())
-            `,
+      INSERT INTO players
+      (user_id, mdl_user_id, event_tag, elearning_id, elearning_type, attempt_no, status, scenario_json)
+      VALUES
+      (?, ?, ?, ?, ?, 1, 'in_progress', JSON_OBJECT())
+      `,
             [token.id, ctx.mdl_user_id || null, ctx.event_tag, ctx.elearning_id, ctx.elearning_type]
         );
 

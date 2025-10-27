@@ -17,37 +17,36 @@ export const revalidate = 0;
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
 export default async function Page(props) {
-    const sp = (await props.searchParams) || {};
+    const sp = props.searchParams || {};
     const hdrs = await headers();
 
     const referer = hdrs.get("referer") || "";
     const origin = hdrs.get("origin") || "";
     const secFetchSite = hdrs.get("sec-fetch-site") || "";
 
-    const fromMDL = MDL.some(
-        (o) => referer.startsWith(o) || origin === o
-    );
-
-    const embedMode =
-        fromMDL ||
-        sp?.embed === "1" ||
-        secFetchSite === "cross-site";
+    const fromMDL = MDL.some((o) => referer.startsWith(o) || origin === o);
+    const embedMode = fromMDL || sp?.embed === "1" || secFetchSite === "cross-site";
 
     const session = await getServerSession(authOptions);
-
     if ((!session || session.user.role !== "user") && !embedMode) {
         redirect("/pages/login");
     }
+
+    const gv = (...keys) => {
+        for (const k of keys) if (sp[k] != null && sp[k] !== "") return String(sp[k]);
+        return null;
+    };
 
     const propsToClient = {
         accessToken: null,
         userId: session?.user?.id ? String(session.user.id) : null,
         email: session?.user?.email ?? null,
 
-        eventTag: null,
-        elearnId: null,
-        elearnType: null,
-        mydigilearnUserId: null,
+        // kirim context dari URL → client
+        eventTag: gv("event-tag", "event_tag", "eventTag"),
+        elearnId: gv("elearning-id", "elearning_id", "elearningId"),
+        elearnType: gv("elearning-type", "elearning_type", "elearningType"),
+        mydigilearnUserId: gv("mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId"),
     };
 
     return (

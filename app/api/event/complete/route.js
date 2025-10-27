@@ -17,7 +17,6 @@ export async function POST(req) {
         const [[p]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [player_id]);
         if (!p || p.user_id !== token.id) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-        // Pastikan context MDL lengkap (ambil fallback bila perlu)
         let event_tag = p.event_tag || "";
         let elearning_id = p.elearning_id || "";
         let elearning_type = p.elearning_type ?? "";
@@ -49,7 +48,6 @@ export async function POST(req) {
             }
         }
 
-        // Hitung final score: gunakan last_score jika ada; jika null hitung total
         const finalScore =
             Number.isFinite(Number(p.last_score)) && Number(p.last_score) > 0
                 ? Number(p.last_score)
@@ -63,7 +61,6 @@ export async function POST(req) {
             return NextResponse.json({ error: "No valid score to push" }, { status: 400 });
         }
 
-        // Update context ke row tapi jangan overwrite dengan kosong
         await db.query(
             `
       UPDATE players SET
@@ -92,7 +89,6 @@ export async function POST(req) {
 
         const pushedOk = !!resp?.ok;
 
-        // Simpan jejak + set completed
         await db.query(
             `
       UPDATE players
@@ -119,7 +115,7 @@ export async function POST(req) {
             ]
         );
 
-        // (opsional) siapkan attempt baru
+        // optional: siapkan attempt baru
         let new_session = null;
         try {
             const [ins2] = await db.query(
@@ -140,9 +136,7 @@ export async function POST(req) {
             );
             const [[ns]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [ins2.insertId]);
             new_session = ns || null;
-        } catch {
-            // kalau kolom attempt_no tidak ada, aman di-skip
-        }
+        } catch { }
 
         return NextResponse.json({
             ok: true,
