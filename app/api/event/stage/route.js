@@ -36,7 +36,7 @@ function mapStageToColumn(stageKey) {
         case "probing": return "probing_score";
         case "solution": return "solution_score";
         case "objectionandclosing": return "objection_and_closing_score";
-        case "finish": return "last_score"; // biasanya Unity tidak kirim score di FINISH, tapi kita tetap mapping
+        case "finish": return "last_score";
         default: return null;
     }
 }
@@ -60,44 +60,45 @@ export async function PATCH(req) {
             return NextResponse.json({ error: "Session not in progress" }, { status: 400 });
         }
 
-        // Auto-fix: pastikan context MDL selalu ada (ambil dari users bila perlu)
-        if (!player.mdl_user_id || !player.event_tag || !player.elearning_id || player.elearning_type == null) {
-            const [[u]] = await db.query(
-                `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
-                [player.user_id]
-            );
-            const patchCtx = {
-                event_tag: player.event_tag || "",
-                elearning_id: player.elearning_id || "",
-                elearning_type: player.elearning_type ?? "",
-                mdl_user_id: player.mdl_user_id || (u?.mydigilearn_user_id || null),
-            };
-            if (
-                patchCtx.event_tag !== player.event_tag ||
-                patchCtx.elearning_id !== player.elearning_id ||
-                (patchCtx.elearning_type ?? "") !== (player.elearning_type ?? "") ||
-                patchCtx.mdl_user_id !== player.mdl_user_id
-            ) {
-                await db.query(
-                    `UPDATE players SET event_tag=?, elearning_id=?, elearning_type=?, mdl_user_id=? WHERE id=?`,
-                    [
-                        patchCtx.event_tag,
-                        patchCtx.elearning_id,
-                        patchCtx.elearning_type ?? "",
-                        patchCtx.mdl_user_id,
-                        player.id,
-                    ]
-                );
-                Object.assign(player, patchCtx);
-            }
+        // ====== Auto-fix konteks TANPA overwrite dengan string kosong ======
+        // Ambil fallback MDL UID dari tabel users
+        const [[u]] = await db.query(
+            `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
+            [player.user_id]
+        );
+
+        await db.query(
+            `
+            UPDATE players
+            SET
+            event_tag      = IFNULL(NULLIF(?, ''), event_tag),
+            elearning_id   = IFNULL(NULLIF(?, ''), elearning_id),
+            elearning_type = IFNULL(NULLIF(?, ''), elearning_type),
+            mdl_user_id    = IFNULL(?, mdl_user_id)
+            WHERE id = ?
+            `,
+            [
+                player.event_tag || "",
+                player.elearning_id || "",
+                (player.elearning_type ?? ""),
+                player.mdl_user_id || u?.mydigilearn_user_id || null,
+                player.id,
+            ]
+        );
+
+        // refresh object player setelah update
+        {
+            const [[p2]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [player.id]);
+            if (p2) Object.assign(player, p2);
         }
+        // ================================================================
 
         const stageKey = normStage(stage);
         const col = mapStageToColumn(stageKey);
         const numericScore = Number(score);
         const numericMax = Number(maxScore);
 
-        // Update kolom ringkas per-stage bila ada skor dari Unity
+        // Update skor per-stage bila ada angka valid
         if (col && Number.isFinite(numericScore)) {
             await db.query(`UPDATE players SET \`${col}\`=? WHERE id=?`, [numericScore, player_id]);
         }
@@ -115,34 +116,33 @@ export async function PATCH(req) {
             },
             last_stage: stageKey || String(stage).toLowerCase(),
         });
-        
+
         await db.query(
             `UPDATE players SET game_stage_progress=? WHERE id=?`,
             [finished ? `${stageKey}_finished` : `${stageKey}_in_progress`, player_id]
         );
 
-        // Rehitung totalScore SETELAH update kolom
+        // === Rehitung total dan SELALU sinkronkan last_score ===
         const [[sum]] = await db.query(
             `
-      SELECT
-        COALESCE(prospecting_and_profiling_score,0)
-        + COALESCE(rapport_score,0)
-        + COALESCE(probing_score,0)
-        + COALESCE(solution_score,0)
-        + COALESCE(objection_and_closing_score,0) AS total
-      FROM players WHERE id=? LIMIT 1
-      `,
+            SELECT
+            COALESCE(prospecting_and_profiling_score,0)
+            + COALESCE(rapport_score,0)
+            + COALESCE(probing_score,0)
+            + COALESCE(solution_score,0)
+            + COALESCE(objection_and_closing_score,0) AS total
+            FROM players WHERE id=? LIMIT 1
+            `,
             [player_id]
         );
         const totalScore = Number(sum?.total || 0);
 
-        // 🆕 Pastikan last_score otomatis terisi total saat FINISH
-        const isFinish = stageKey === "finish";
-        if (isFinish && totalScore > 0) {
-            await db.query(`UPDATE players SET last_score=? WHERE id=?`, [totalScore, player_id]);
-        }
+        // selalu isi last_score dengan total terbaru
+        await db.query(`UPDATE players SET last_score=? WHERE id=?`, [totalScore, player_id]);
 
-        // Push ke MDL sekali saja saat FINISH & score valid > 0 & context lengkap
+        const isFinish = stageKey === "finish";
+
+        // Push ke MDL hanya saat finish & context lengkap
         const contextOk =
             !!(player.event_tag && player.elearning_id && (player.elearning_type ?? "") !== "" && player.mdl_user_id);
 
@@ -159,6 +159,7 @@ export async function PATCH(req) {
             const pushedOk = !!resp?.ok;
             await mergeScenarioJson(player_id, {
                 summary: {
+                    mdl_score_payload: resp?.payload || null,
                     mdl_score_pushed: pushedOk,
                     mdl_score_pushed_at: new Date().toISOString(),
                     mdl_score_push_response: {
@@ -170,14 +171,11 @@ export async function PATCH(req) {
                 },
             });
         } else if (finished && isFinish && (!contextOk || totalScore <= 0)) {
-            // Tandai pending kalau finish tapi belum bisa push (biar bisa di-retry)
             await mergeScenarioJson(player_id, {
                 summary: {
                     mdl_score_pushed: false,
                     mdl_score_pending: true,
-                    mdl_score_pending_reason: !contextOk
-                        ? "missing_mdl_context"
-                        : "non_positive_or_missing_score",
+                    mdl_score_pending_reason: !contextOk ? "missing_mdl_context" : "non_positive_or_missing_score",
                     mdl_score_pushed_at: new Date().toISOString(),
                 },
             });

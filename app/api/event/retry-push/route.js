@@ -1,3 +1,4 @@
+// /app/api/event/retry-push/route.js
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { extractAuthToken } from "@/lib/auth/extractToken";
@@ -17,15 +18,17 @@ export async function POST(req) {
         }
 
         const [[sj]] = await db.query(
-            `SELECT JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.stages.finish.score') AS finish_score,
-            JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.mdl_score_pushed') AS pushed
-            FROM players WHERE id = ?`,
+            `SELECT
+         JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.stages.finish.score') AS finish_score,
+         JSON_EXTRACT(COALESCE(scenario_json, JSON_OBJECT()), '$.summary.mdl_score_pushed') AS pushed
+       FROM players WHERE id = ?`,
             [player_id]
         );
         const already = sj?.pushed === 1 || sj?.pushed === true;
         if (already && !force) return NextResponse.json({ ok: true, skipped: "already_pushed" });
 
-        const score = Number.isFinite(Number(sj?.finish_score)) ? Number(sj.finish_score) : Number(p.last_score || 0);
+        const scoreFromFinish = Number.isFinite(Number(sj?.finish_score)) ? Number(sj.finish_score) : null;
+        const score = scoreFromFinish ?? Number(p.last_score || 0);
 
         let mdlUid = p.mdl_user_id || null;
         if (!mdlUid) {
@@ -43,18 +46,27 @@ export async function POST(req) {
         });
 
         await db.query(
-            `UPDATE players
-            SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), CAST(? AS JSON))
-            WHERE id = ?`,
-            [JSON.stringify({
-                summary: {
-                    mdl_score_pushed: !!resp?.ok,
-                    mdl_score_pushed_at: new Date().toISOString(),
-                    mdl_score_push_response: {
-                        ok: !!resp?.ok, status: resp?.status ?? null, error: resp?.error ?? null, message: resp?.json?.message ?? null
-                    }
-                }
-            }), player_id]
+            `
+            UPDATE players
+            SET scenario_json = JSON_MERGE_PATCH(COALESCE(scenario_json, JSON_OBJECT()), ?)
+            WHERE id = ?
+            `,
+            [
+                JSON.stringify({
+                    summary: {
+                        mdl_score_payload: resp?.payload || null,
+                        mdl_score_pushed: !!resp?.ok,
+                        mdl_score_pushed_at: new Date().toISOString(),
+                        mdl_score_push_response: {
+                            ok: !!resp?.ok,
+                            status: resp?.status ?? null,
+                            error: resp?.error ?? null,
+                            message: resp?.json?.message ?? null,
+                        },
+                    },
+                }),
+                player_id,
+            ]
         );
 
         return NextResponse.json({ ok: !!resp?.ok, resp });
