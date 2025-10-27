@@ -143,14 +143,21 @@ Berisi daftar perubahan, perbaikan bug, pembaruan UI, serta konfigurasi environm
 
 ---
 
-## 🏷️ Version 2.0.0 (Build 34 – 10/25/2025 14:41)
+## 🏷️ Version 2.0.0 (Full Version)
 
-**Major Update**
+### Build 34 – 10/25/2025 14:41
 
 - Fixed: Unknown next scene bug.
 - Updated: Score animation response settings.
 - Updated: Initial and max memory configuration.
 - Updated: Data caching activation settings.
+- Env: Target API for **MDL Server**
+  `https://game-based-learning.mydigilearn.id/`
+
+### Build 35 – 10/27/2025 16:02
+
+- Fix: character audio when time is up.
+- Fix: bug decision option.
 - Env: Target API for **MDL Server**
   `https://game-based-learning.mydigilearn.id/`
 

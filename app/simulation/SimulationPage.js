@@ -258,7 +258,7 @@ export default function SimulationPage({
         return () => window.removeEventListener("message", handler);
     }, [player, authToken]);
 
-    const gamePath = encodeURI("/Game-based Learning Corpu (For-Server-MDL) (09022025 0849)/index.html");
+    const gamePath = encodeURI("/Game-based-learning-corpu (10272025 1602)/index.html");
     const canRenderGame = ready && !!authToken;
 
     return (
@@ -276,7 +276,6 @@ export default function SimulationPage({
                 <div className="flex items-center justify-center w-full h-full">Loading…</div>
             )}
 
-            {/* ✅ ScoreSyncCard muncul setelah push selesai */}
             <ScoreSyncCard info={scoreInfo} onClose={() => setScoreInfo(null)} />
         </div>
     );
