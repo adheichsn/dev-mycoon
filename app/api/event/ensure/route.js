@@ -61,22 +61,21 @@ export async function POST(req) {
         // (1) adopsi orphan yang sudah punya score tapi belum ada context
         const [[orphan]] = await db.query(
             `
-      SELECT *
-      FROM players
-      WHERE user_id=?
-        AND (event_tag IS NULL OR event_tag = '')
-        AND (elearning_id IS NULL OR elearning_id = '')
-        AND (elearning_type IS NULL OR elearning_type = '')
-        AND (
-          COALESCE(prospecting_and_profiling_score,0)
-        + COALESCE(rapport_score,0)
-        + COALESCE(probing_score,0)
-        + COALESCE(solution_score,0)
-        + COALESCE(objection_and_closing_score,0)
-        ) > 0
-      ORDER BY id DESC
-      LIMIT 1
-      `,
+                SELECT id
+                FROM players
+                WHERE user_id = ?
+                  AND (event_tag IS NULL OR event_tag = '')
+                  AND (elearning_id IS NULL OR elearning_id = '')
+                  AND (elearning_type IS NULL OR elearning_type = '')
+                  AND (
+                          COALESCE(prospecting_and_profiling_score, 0)
+                              + COALESCE(rapport_score, 0)
+                              + COALESCE(probing_score, 0)
+                              + COALESCE(solution_score, 0)
+                              + COALESCE(objection_and_closing_score, 0)
+                          ) > 0
+                ORDER BY id DESC LIMIT 1
+            `,
             [token.id]
         );
         if (orphan) {
@@ -98,7 +97,9 @@ export async function POST(req) {
                 ]
             );
             const [[updated]] = await db.query(
-                `SELECT * FROM players WHERE id=? LIMIT 1`,
+                `SELECT *
+                 FROM players
+                 WHERE id = ? LIMIT 1`,
                 [orphan.id]
             );
             return NextResponse.json({
@@ -112,15 +113,15 @@ export async function POST(req) {
         // (2) pakai sesi in_progress yang punya context sama
         const [[existing]] = await db.query(
             `
-      SELECT * FROM players
-      WHERE user_id=?
-        AND COALESCE(event_tag,'') = ?
-        AND COALESCE(elearning_id,'') = ?
-        AND COALESCE(elearning_type,'') = ?
-        AND status='in_progress'
-      ORDER BY id DESC
-      LIMIT 1
-      `,
+                SELECT id
+                FROM players
+                WHERE user_id = ?
+                  AND COALESCE(event_tag, '') = ?
+                  AND COALESCE(elearning_id, '') = ?
+                  AND COALESCE(elearning_type, '') = ?
+                  AND status = 'in_progress'
+                ORDER BY id DESC LIMIT 1
+            `,
             [token.id, ctx.event_tag, ctx.elearning_id, ctx.elearning_type]
         );
         if (existing) {
@@ -142,7 +143,9 @@ export async function POST(req) {
                 ]
             );
             const [[refreshed]] = await db.query(
-                `SELECT * FROM players WHERE id=? LIMIT 1`,
+                `SELECT *
+                 FROM players
+                 WHERE id = ? LIMIT 1`,
                 [existing.id]
             );
             return NextResponse.json({
@@ -170,7 +173,30 @@ export async function POST(req) {
             ]
         );
         const [[created]] = await db.query(
-            `SELECT * FROM players WHERE id=? LIMIT 1`,
+            `SELECT id,
+                    user_id,
+                    mdl_user_id,
+                    attempt_id,
+                    game_stage_progress,
+                    target_company_selected,
+                    ivca_company_result,
+                    prospecting_and_profiling_score,
+                    rapport_score,
+                    probing_score,
+                    solution_score,
+                    objection_and_closing_score,
+                    created_at,
+                    start_time,
+                    event_tag,
+                    elearning_id,
+                    elearning_type,
+                    attempt_no,
+                    status,
+                    last_stage,
+                    last_score,
+                    last_update
+             FROM players
+             WHERE id = ? LIMIT 1`,
             [ins.insertId]
         );
         return NextResponse.json({
