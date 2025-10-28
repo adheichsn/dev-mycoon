@@ -16,38 +16,49 @@ const gv = (sp, ...keys) => {
 export async function POST(req) {
     try {
         const { token } = await extractAuthToken(req);
-        if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        if (!token)
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
         const sp = new URL(req.url).searchParams;
 
         const ctx = {
             event_tag: gv(sp, "event-tag", "event_tag", "eventTag") || "",
             elearning_id: gv(sp, "elearning-id", "elearning_id", "elearningId") || "",
-            elearning_type: gv(sp, "elearning-type", "elearning_type", "elearningType") || "",
-            mdl_user_id: gv(sp, "mydigilearn-user-id", "mydigilearn_user_id", "mydigilearnUserId") || "",
+            elearning_type:
+                gv(sp, "elearning-type", "elearning_type", "elearningType") || "",
+            mdl_user_id:
+                gv(
+                    sp,
+                    "mydigilearn-user-id",
+                    "mydigilearn_user_id",
+                    "mydigilearnUserId"
+                ) || "",
         };
 
-        // LOG supaya gampang trace di server log
         console.log("ENSURE HIT", {
             user_id: token.id,
             ctx,
         });
 
-        // ❗ WAJIB ada minimal event_tag & elearning_id
+        // minimal harus punya event_tag & elearning_id
         if (!ctx.event_tag || !ctx.elearning_id) {
-            return NextResponse.json({ error: "Missing context (event_tag/elearning_id)" }, { status: 400 });
+            return NextResponse.json(
+                { error: "Missing context (event_tag/elearning_id)" },
+                { status: 400 }
+            );
         }
 
-        // fallback MDL uid
+        // fallback mdl uid dari tabel users
         if (!ctx.mdl_user_id) {
             const [[u]] = await db.query(
                 `SELECT mydigilearn_user_id FROM users WHERE id=? LIMIT 1`,
                 [token.id]
             );
-            if (u?.mydigilearn_user_id) ctx.mdl_user_id = String(u.mydigilearn_user_id);
+            if (u?.mydigilearn_user_id)
+                ctx.mdl_user_id = String(u.mydigilearn_user_id);
         }
 
-        // (1) adopsi orphan yg sudah punya skor
+        // (1) adopsi orphan yang sudah punya score tapi belum ada context
         const [[orphan]] = await db.query(
             `
       SELECT *
@@ -78,13 +89,27 @@ export async function POST(req) {
             mdl_user_id    = IFNULL(?, mdl_user_id)
         WHERE id=?
         `,
-                [ctx.event_tag, ctx.elearning_id, ctx.elearning_type, ctx.mdl_user_id || null, orphan.id]
+                [
+                    ctx.event_tag,
+                    ctx.elearning_id,
+                    ctx.elearning_type,
+                    ctx.mdl_user_id || null,
+                    orphan.id,
+                ]
             );
-            const [[updated]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [orphan.id]);
-            return NextResponse.json({ ok: true, session: updated, reused: true, adopted: true });
+            const [[updated]] = await db.query(
+                `SELECT * FROM players WHERE id=? LIMIT 1`,
+                [orphan.id]
+            );
+            return NextResponse.json({
+                ok: true,
+                session: updated,
+                reused: true,
+                adopted: true,
+            });
         }
 
-        // (2) reuse sesi in_progress dg context sama
+        // (2) pakai sesi in_progress yang punya context sama
         const [[existing]] = await db.query(
             `
       SELECT * FROM players
@@ -108,13 +133,27 @@ export async function POST(req) {
           mdl_user_id    = IFNULL(?, mdl_user_id)
         WHERE id=?
         `,
-                [ctx.event_tag, ctx.elearning_id, ctx.elearning_type, ctx.mdl_user_id || null, existing.id]
+                [
+                    ctx.event_tag,
+                    ctx.elearning_id,
+                    ctx.elearning_type,
+                    ctx.mdl_user_id || null,
+                    existing.id,
+                ]
             );
-            const [[refreshed]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [existing.id]);
-            return NextResponse.json({ ok: true, session: refreshed, reused: true, adopted: false });
+            const [[refreshed]] = await db.query(
+                `SELECT * FROM players WHERE id=? LIMIT 1`,
+                [existing.id]
+            );
+            return NextResponse.json({
+                ok: true,
+                session: refreshed,
+                reused: true,
+                adopted: false,
+            });
         }
 
-        // (3) insert BARU — sudah aman karena lulus guard
+        // (3) bikin sesi baru
         const [ins] = await db.query(
             `
       INSERT INTO players
@@ -122,12 +161,29 @@ export async function POST(req) {
       VALUES
       (?, ?, ?, ?, ?, 1, 'in_progress', JSON_OBJECT())
       `,
-            [token.id, ctx.mdl_user_id || null, ctx.event_tag, ctx.elearning_id, ctx.elearning_type]
+            [
+                token.id,
+                ctx.mdl_user_id || null,
+                ctx.event_tag,
+                ctx.elearning_id,
+                ctx.elearning_type,
+            ]
         );
-        const [[created]] = await db.query(`SELECT * FROM players WHERE id=? LIMIT 1`, [ins.insertId]);
-        return NextResponse.json({ ok: true, session: created, reused: false, adopted: false });
+        const [[created]] = await db.query(
+            `SELECT * FROM players WHERE id=? LIMIT 1`,
+            [ins.insertId]
+        );
+        return NextResponse.json({
+            ok: true,
+            session: created,
+            reused: false,
+            adopted: false,
+        });
     } catch (e) {
         console.error("POST /api/event/ensure error:", e);
-        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+        return NextResponse.json(
+            { error: "Internal Server Error" },
+            { status: 500 }
+        );
     }
 }
