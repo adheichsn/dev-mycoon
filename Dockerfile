@@ -1,24 +1,43 @@
-# Use official Node.js base image
-FROM node:22-alpine
+# ===============================
+# 1. Build Stage
+# ===============================
+FROM node:22-alpine AS builder
 
-# Set working directory
 WORKDIR /app
 
-# Copy package files and install all dependencies (including dev)
+# Install dependencies
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
-# Copy the rest of the application code
+# Copy the rest of the code
 COPY . .
 
-# # Run DB initialization (if required before build)
-# RUN npm run init-db
-
-# Build the application
+# Build Next.js app
 RUN npm run build
 
-# Expose app port (default for Next.js or many web apps)
+# ===============================
+# 2. Production Stage
+# ===============================
+FROM node:22-alpine AS runner
+
+WORKDIR /app
+
+# Copy only the necessary build artifacts from builder
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
+
+# Copy other necessary files
+COPY script/init-db.js script/init-db.js
+copy lib ./lib
+
+# Install only production dependencies
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+# Environment variables
+ENV NODE_ENV=production
 EXPOSE 3000
 
-# Start the application
-CMD ["sh", "-c", "npm run init-db && npm start"]
+# Optional: DB init before start
+CMD ["sh", "-c", "npm run init-db && node server.js"]
