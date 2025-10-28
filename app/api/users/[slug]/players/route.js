@@ -104,7 +104,6 @@ export async function POST(req, context) {
                     payload?.elearning_type || null
                 ]
             );
-            console.log(existingRows)
             playerId = existingRows[0]?.id;
         }
 
