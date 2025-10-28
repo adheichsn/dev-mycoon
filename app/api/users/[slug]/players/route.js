@@ -82,9 +82,9 @@ export async function POST(req, context) {
             parseScore(solutionScore),
             parseScore(objectionAndClosingScore),
             scenarioData ? JSON.stringify(scenarioData) : null,
-            payload?.event_tag || null,
-            payload?.elearning_id || null,
-            payload?.elearning_type || null,
+            payload?.event_tag || '',
+            payload?.elearning_id || '',
+            payload?.elearning_type || '',
             payload?.mydigilearn_user_id || null
         ]);
 
@@ -99,9 +99,9 @@ export async function POST(req, context) {
                           AND elearning_type = ? LIMIT 1
                 `, [
                     userId,
-                    payload?.event_tag || null,
-                    payload?.elearning_id || null,
-                    payload?.elearning_type || null
+                    payload?.event_tag || '',
+                    payload?.elearning_id || '',
+                    payload?.elearning_type || ''
                 ]
             );
             playerId = existingRows[0]?.id;
