@@ -187,7 +187,6 @@ export async function POST(req) {
             );
             new_session = ns || null;
         } catch {
-            // gak apa-apa kalau ini gagal, bukan blocker
         }
 
         return NextResponse.json({
