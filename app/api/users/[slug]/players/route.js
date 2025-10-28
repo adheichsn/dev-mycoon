@@ -25,7 +25,7 @@ async function resolveParameter(slug) {
 }
 
 export async function POST(req, context) {
-    const {params} = context;
+    const params = await context.params;
     const userId = await resolveUserId(params.slug);
     if (!userId) {
         return NextResponse.json({error: "Unauthorized"}, {status: 401});
@@ -257,6 +257,18 @@ export async function POST(req, context) {
         }
 
         await connection.commit();
+
+        if (gameStageProgress === 'FINISH') {
+            const scorePayload = {
+                event_tag: payload?.event_tag || '',
+                elearning_id: payload?.elearning_id || '',
+                elearning_type: payload?.elearning_type || '',
+                mdl_user_id: payload?.mydigilearn_user_id || null,
+                score: scores.reduce((acc, curr) => acc + curr, 0)
+            }
+            await pushToMDL(scorePayload)
+        }
+
         return NextResponse.json({
             message: "Player created successfully",
             playerId,
@@ -273,4 +285,34 @@ export async function POST(req, context) {
     } finally {
         connection.release();
     }
+}
+
+const API_BASE = process.env.MDL_BASE_URL || process.env.SSO_API_BASE_URL || "";
+const API_TOKEN = process.env.MDL_API_TOKEN || process.env.EXTERNAL_API_TOKEN || "";
+
+async function pushToMDL({event_tag, elearning_id, elearning_type, mdl_user_id, score}) {
+    if (!API_BASE || !API_TOKEN) return {ok: false, skipped: true, reason: "no_mdl_config"};
+    const urls = [
+        `${API_BASE}/external/mycoon/score`,
+        `${API_BASE}/v1/external/mycoon/score`,
+    ];
+    const payload = {
+        event_tag,
+        elearning_id: String(elearning_id),
+        elearning_type: elearning_type || "",
+        user_id: mdl_user_id,
+        mdl_user_id: mdl_user_id,
+        score: Number(score) || 0,
+    };
+    for (const url of urls) {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: {"Content-Type": "application/json", Authorization: `Bearer ${API_TOKEN}`},
+            body: JSON.stringify(payload),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && (json?.success === true || json?.status_code === 200)) return {ok: true, url, json};
+        if (res.status !== 404) return {ok: false, url, json, status: res.status};
+    }
+    return {ok: false, status: 404, json: {message: "all paths not found"}};
 }
