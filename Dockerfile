@@ -27,6 +27,10 @@ COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
 
+# Copy other necessary files
+COPY script/init-db.js script/init-db.js
+copy lib ./lib
+
 # Install only production dependencies
 COPY package*.json ./
 RUN npm ci --omit=dev
