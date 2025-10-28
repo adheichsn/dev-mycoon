@@ -108,10 +108,32 @@ export async function POST(req, props) {
     try {
         const connection = await db.getConnection();
 
+        // Fallback context (event_tag, elearning_id, mdl_user_id)
+        let event_tag = ''; // default value
+        let elearning_id = ''; // default value
+        let elearning_type = ''; // default value
+        let mdl_user_id = null;
+
+        // Cek context terakhir untuk user ini di database
+        const [[lastContext]] = await connection.query(`
+            SELECT event_tag, elearning_id, elearning_type, mdl_user_id
+            FROM players
+            WHERE user_id = ?
+            ORDER BY id DESC LIMIT 1
+        `, [userId]);
+
+        if (lastContext) {
+            event_tag = event_tag || lastContext.event_tag || "";
+            elearning_id = elearning_id || lastContext.elearning_id || "";
+            elearning_type = elearning_type || lastContext.elearning_type || "";
+            mdl_user_id = mdl_user_id || lastContext.mdl_user_id || null;
+        }
+
+        // Insert player baru dengan context yang sudah lengkap
         const [result] = await connection.execute(`
-            INSERT INTO players (user_id, game_stage_progress, target_company_selected)
-            VALUES (?, ?, ?)
-        `, [userId, game_stage_progress || null, target_company_selected || null]);
+            INSERT INTO players (user_id, game_stage_progress, target_company_selected, event_tag, elearning_id, elearning_type, mdl_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+        `, [userId, game_stage_progress || null, target_company_selected || null, event_tag, elearning_id, elearning_type, mdl_user_id]);
 
         connection.release();
 
@@ -168,6 +190,27 @@ export async function PUT(req, props) {
     try {
         const connection = await db.getConnection();
 
+        // Cek context terakhir untuk user ini (fallback context)
+        let event_tag = '';
+        let elearning_id = '';
+        let elearning_type = '';
+        let mdl_user_id = null;
+
+        const [[lastContext]] = await connection.query(`
+            SELECT event_tag, elearning_id, elearning_type, mdl_user_id
+            FROM players
+            WHERE user_id = ?
+            ORDER BY id DESC LIMIT 1
+        `, [userId]);
+
+        if (lastContext) {
+            event_tag = event_tag || lastContext.event_tag || "";
+            elearning_id = elearning_id || lastContext.elearning_id || "";
+            elearning_type = elearning_type || lastContext.elearning_type || "";
+            mdl_user_id = mdl_user_id || lastContext.mdl_user_id || null;
+        }
+
+        // Update game_stage_progress
         if (gameStageProgress && typeof gameStageProgress === 'string') {
             await connection.execute(`
                 UPDATE players SET game_stage_progress = ?
@@ -175,21 +218,32 @@ export async function PUT(req, props) {
             `, [gameStageProgress, playerId, userId]);
         }
 
-        if (journalEntry) {
-            await connection.execute(`
-                INSERT INTO player_journals (player_id, game_stage, content)
-                VALUES (?, ?, ?)
-            `, [playerId, journalEntry.gameStage, journalEntry.content]);
-        }
-
+        // Update skor stage
         for (const { field, value } of sanitizedScores) {
             await connection.execute(`
                 UPDATE players SET ${field} = ? WHERE id = ? AND user_id = ?
             `, [value, playerId, userId]);
         }
 
+        // Update last_score (total skor)
+        const [[playerData]] = await connection.query(`
+            SELECT * FROM players WHERE id = ? AND user_id = ?
+        `, [playerId, userId]);
+
+        const totalScore =
+            (playerData.prospecting_and_profiling_score || 0) +
+            (playerData.rapport_score || 0) +
+            (playerData.probing_score || 0) +
+            (playerData.solution_score || 0) +
+            (playerData.objection_and_closing_score || 0);
+
+        // Update last_score
+        await connection.execute(`
+            UPDATE players SET last_score = ? WHERE id = ? AND user_id = ?
+        `, [totalScore, playerId, userId]);
+
         connection.release();
-        return NextResponse.json({ message: 'Player updated' });
+        return NextResponse.json({ message: 'Player updated', totalScore });
     } catch (err) {
         console.error(err);
         return NextResponse.json({ error: err.message }, { status: 500 });
