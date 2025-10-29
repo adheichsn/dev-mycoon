@@ -310,7 +310,7 @@ export default function SimulationPage({
         return () => window.removeEventListener("message", handler);
     }, [player, authToken, ctx.eventTag, ctx.elearnId, ctx.elearnType]);
 
-    const gamePath = encodeURI("/Game-based-learning-corpu (10272025 1602)/index.html");
+    const gamePath = encodeURI("/(UAT)-Game-based-learning-corpu (10282025 1423)/index.html");
     const canRenderGame = ready && (tokenReady || !!authToken);
 
     return (
