@@ -185,6 +185,18 @@ Berisi daftar perubahan, perbaikan bug, pembaruan UI, serta konfigurasi environm
 - Env: Target API for **Marshall Server**
 `https://api.marshall-teach.web.id/`
 
+### Build 38 – 10/31/2025 00:07
+
+- Fixed: bug score.
+- Fixed: bug audio when player back to stage map.
+- Fixed: bug ui journey.
+- fixed: responsive button dialog history.
+- Updated: button "next".
+- Env: Target API for **MDL Server**
+  `https://game-based-learning.mydigilearn.id/`
+- Env: Target API for **Marshall Server**
+`https://api.marshall-teach.web.id/`
+
 ---
 
 💡 **Maintained by:** Taufiq
