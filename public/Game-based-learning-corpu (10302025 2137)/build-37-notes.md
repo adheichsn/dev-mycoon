@@ -161,6 +161,30 @@ Berisi daftar perubahan, perbaikan bug, pembaruan UI, serta konfigurasi environm
 - Env: Target API for **MDL Server**
   `https://game-based-learning.mydigilearn.id/`
 
+### Build 36 – 10/28/2025 14:23 - Special for UAT
+
+- updated: show debug data
+- Env: Target API for **MDL Server**
+  `https://game-based-learning.mydigilearn.id/`
+- Env: Target API for **Marshall Server**
+  `https://api.marshall-teach.web.id/`
+
+---
+
+## 🏷️ Version 2.0.1 (Full Version)
+
+### Build 37 – 10/30/2025 21:37
+
+- Fixed: bug download audio asset.
+- Fixed: score minimal to pass stage.
+- Updated: button color.
+- Updated: tips text.
+- Updated: raport to building rapport.
+- Env: Target API for **MDL Server**
+  `https://game-based-learning.mydigilearn.id/`
+- Env: Target API for **Marshall Server**
+`https://api.marshall-teach.web.id/`
+
 ---
 
 💡 **Maintained by:** Taufiq
