@@ -19,7 +19,6 @@ import {
     Button,
     CircularProgress,
     Alert,
-    TextField,
 } from "@mui/material";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
@@ -40,6 +39,7 @@ export default function LeaderboardPage() {
     const [startDate, setStartDate] = useState(null);
     const [endDate, setEndDate] = useState(null);
 
+    // bikin query string dari filter
     const qs = useMemo(() => {
         const params = new URLSearchParams({
             timeRange,
@@ -72,6 +72,55 @@ export default function LeaderboardPage() {
             setLoading(false);
         }
     };
+
+    // ====== EXPORT CSV (dengan kolom per stage) ======
+    const handleExportCSV = () => {
+        if (!leaderboard || leaderboard.length === 0) return;
+
+        const headers = [
+            "No",
+            "Name",
+            "Total Score",
+            "Prospecting & Profiling",
+            "Rapport",
+            "Probing",
+            "Solution",
+            "Objection & Closing",
+            "First Played",
+        ];
+
+        const rows = leaderboard.map((user, index) => [
+            index + 1,
+            user.name || "",
+            user.totalScore || 0,
+            user.prospecting_and_profiling || 0,
+            user.rapport || 0,
+            user.probing || 0,
+            user.solution || 0,
+            user.objection_and_closing || 0,
+            user.firstPlayAt ? ID_DATETIME.format(new Date(user.firstPlayAt)) : "-",
+        ]);
+
+        const csvContent = [headers, ...rows]
+            .map((row) =>
+                row.map((val) => `"${String(val).replace(/"/g, '""')}"`).join(";")
+            )
+            .join("\n");
+
+
+        const blob = new Blob(["\uFEFF" + csvContent], {
+            type: "text/csv;charset=utf-8;",
+        });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.setAttribute("download", `leaderboard-${Date.now()}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+    // ====== END EXPORT CSV ======
 
     return (
         <Box p={3}>
@@ -108,11 +157,15 @@ export default function LeaderboardPage() {
                                 onChange={(e) => setStage(e.target.value)}
                             >
                                 <MenuItem value="all">All</MenuItem>
-                                <MenuItem value="prospecting_and_profiling">Prospecting & Profiling</MenuItem>
+                                <MenuItem value="prospecting_and_profiling">
+                                    Prospecting & Profiling
+                                </MenuItem>
                                 <MenuItem value="rapport">Rapport</MenuItem>
                                 <MenuItem value="probing">Probing</MenuItem>
                                 <MenuItem value="solution">Solution</MenuItem>
-                                <MenuItem value="objection_and_closing">Objection & Closing</MenuItem>
+                                <MenuItem value="objection_and_closing">
+                                    Objection & Closing
+                                </MenuItem>
                             </Select>
                         </FormControl>
                     </Grid>
@@ -123,7 +176,9 @@ export default function LeaderboardPage() {
                             <DatePicker
                                 label="Start Date"
                                 value={startDate}
-                                onChange={(newValue) => setStartDate(newValue ? dayjs(newValue) : null)}
+                                onChange={(newValue) =>
+                                    setStartDate(newValue ? dayjs(newValue) : null)
+                                }
                                 slotProps={{ textField: { fullWidth: true } }}
                             />
                         </Grid>
@@ -131,7 +186,9 @@ export default function LeaderboardPage() {
                             <DatePicker
                                 label="End Date"
                                 value={endDate}
-                                onChange={(newValue) => setEndDate(newValue ? dayjs(newValue) : null)}
+                                onChange={(newValue) =>
+                                    setEndDate(newValue ? dayjs(newValue) : null)
+                                }
                                 slotProps={{ textField: { fullWidth: true } }}
                             />
                         </Grid>
@@ -140,6 +197,16 @@ export default function LeaderboardPage() {
                     <Grid item xs={12} md="auto">
                         <Button variant="outlined" onClick={fetchLeaderboard} disabled={loading}>
                             {loading ? "Loading..." : "Refresh"}
+                        </Button>
+                    </Grid>
+
+                    <Grid item xs={12} md="auto">
+                        <Button
+                            variant="contained"
+                            onClick={handleExportCSV}
+                            disabled={loading || leaderboard.length === 0}
+                        >
+                            Export CSV
                         </Button>
                     </Grid>
                 </Grid>
@@ -158,13 +225,18 @@ export default function LeaderboardPage() {
                             <TableCell>No</TableCell>
                             <TableCell>Name</TableCell>
                             <TableCell align="right">Total Score</TableCell>
+                            <TableCell align="right">Prospecting & Profiling</TableCell>
+                            <TableCell align="right">Rapport</TableCell>
+                            <TableCell align="right">Probing</TableCell>
+                            <TableCell align="right">Solution</TableCell>
+                            <TableCell align="right">Objection & Closing</TableCell>
                             <TableCell>First Played</TableCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
                         {loading ? (
                             <TableRow>
-                                <TableCell colSpan={4} align="center">
+                                <TableCell colSpan={9} align="center">
                                     <CircularProgress size={24} />
                                 </TableCell>
                             </TableRow>
@@ -173,15 +245,34 @@ export default function LeaderboardPage() {
                                 <TableRow key={user.userId ?? index}>
                                     <TableCell>{index + 1}</TableCell>
                                     <TableCell>{user.name}</TableCell>
-                                    <TableCell align="right">{ID_NUMBER.format(user.totalScore || 0)}</TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.totalScore || 0)}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.prospecting_and_profiling || 0)}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.rapport || 0)}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.probing || 0)}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.solution || 0)}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {ID_NUMBER.format(user.objection_and_closing || 0)}
+                                    </TableCell>
                                     <TableCell>
-                                        {user.firstPlayAt ? ID_DATETIME.format(new Date(user.firstPlayAt)) : "-"}
+                                        {user.firstPlayAt
+                                            ? ID_DATETIME.format(new Date(user.firstPlayAt))
+                                            : "-"}
                                     </TableCell>
                                 </TableRow>
                             ))
                         ) : (
                             <TableRow>
-                                <TableCell colSpan={4} align="center">
+                                <TableCell colSpan={9} align="center">
                                     No data found.
                                 </TableCell>
                             </TableRow>
