@@ -10,10 +10,11 @@ function toInt(v, d = null) {
 
 // BigInt/Date safe untuk JSON
 const toPlain = (o) =>
-  JSON.parse(JSON.stringify(o, (_, v) =>
-    typeof v === "bigint" ? v.toString() :
-      v instanceof Date ? v.toISOString() : v
-  ));
+  JSON.parse(
+    JSON.stringify(o, (_, v) =>
+      typeof v === "bigint" ? v.toString() : v instanceof Date ? v.toISOString() : v
+    )
+  );
 
 export async function GET(req) {
   const url = new URL(req.url);
@@ -22,28 +23,37 @@ export async function GET(req) {
   const userId = url.searchParams.get("userId") || "";
   const eventTag = url.searchParams.get("eventTag") || "";
   const elearningId = url.searchParams.get("elearningId") || "";
-  const elearningType = url.searchParams.get("elearningType");
+  const elearningType = url.searchParams.get("elearningType"); // bisa null
 
-  const page = Math.max(1, toInt(url.searchParams.get("page"), 1));
+  const page = Math.max(1, toInt(url.searchParams.get("page"), 1)); // 1-based
   const pageSize = Math.min(200, Math.max(1, toInt(url.searchParams.get("pageSize"), 20)));
   const offset = (page - 1) * pageSize;
 
   const conn = await db.getConnection();
   try {
-    // ----- Build filter (tanpa COALESCE) -----
+    // ----- Build filter -----
     const whereParts = [];
     const whereParams = [];
 
-    if (userId) { whereParts.push("p.user_id = ?"); whereParams.push(Number(userId)); }
-    if (eventTag) { whereParts.push("p.event_tag LIKE ?"); whereParams.push(`%${eventTag}%`); }
-    if (elearningId) { whereParts.push("p.elearning_id = ?"); whereParams.push(String(elearningId)); }
-    if (elearningType !== null && elearningType !== undefined) {
-      // karena kolom sudah NOT NULL DEFAULT '', cukup equality
+    if (userId) {
+      whereParts.push("p.user_id = ?");
+      whereParams.push(Number(userId));
+    }
+    if (eventTag) {
+      whereParts.push("p.event_tag LIKE ?");
+      whereParams.push(`%${eventTag}%`);
+    }
+    if (elearningId) {
+      whereParts.push("p.elearning_id = ?");
+      whereParams.push(String(elearningId));
+    }
+
+    if (elearningType) {
       whereParts.push("p.elearning_type = ?");
       whereParams.push(String(elearningType));
     }
+
     if (q) {
-      // cari di kolom players + user (via semi-join EXISTS biar index players tetap kepakai)
       whereParts.push(`(
         p.event_tag LIKE ?
         OR p.elearning_id LIKE ?
@@ -58,24 +68,29 @@ export async function GET(req) {
 
     const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
 
-    // ----- Subquery: last row per grup (pakai MAX(id)) -----
     const lastSubSql = `
-      SELECT
-        p.user_id, p.event_tag, p.elearning_id, p.elearning_type,
-        MAX(p.id) AS last_id
-      FROM players p
-      ${whereSql}
-      GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+      SELECT user_id, event_tag, elearning_id, elearning_type, id AS last_id
+      FROM (
+        SELECT
+          p.user_id, p.event_tag, p.elearning_id, p.elearning_type, p.id, p.last_update,
+          ROW_NUMBER() OVER (
+            PARTITION BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
+            ORDER BY p.last_update DESC, p.id DESC
+          ) AS rn
+        FROM players p
+        ${whereSql}
+      ) x
+      WHERE x.rn = 1
     `;
 
-    // ----- Count total grup (cepat karena sudah dikelompokkan) -----
+    // total grup
     const [cntRows] = await conn.query(
       `SELECT COUNT(*) AS total FROM (${lastSubSql}) t`,
       whereParams
     );
     const total = Number(cntRows?.[0]?.total || 0);
 
-    // ----- Subquery: agregat skor per grup -----
+    // agregat per grup
     const aggSubSql = `
       SELECT
         p.user_id, p.event_tag, p.elearning_id, p.elearning_type,
@@ -88,22 +103,21 @@ export async function GET(req) {
       GROUP BY p.user_id, p.event_tag, p.elearning_id, p.elearning_type
     `;
 
-    // ----- Page data: join lastSub -> players(last_id) -> users -> aggSub -----
     const [rows] = await conn.query(
       `
       SELECT
-        l.user_id                    AS userId,
-        u.name                       AS userName,
-        u.email                      AS userEmail,
-        l.event_tag                  AS eventTag,
-        l.elearning_id               AS elearningId,
-        l.elearning_type             AS elearningType,
+        l.user_id        AS userId,
+        u.name           AS userName,
+        u.email          AS userEmail,
+        l.event_tag      AS eventTag,
+        l.elearning_id   AS elearningId,
+        l.elearning_type AS elearningType,
         a.attempts,
         a.avgScore,
         a.minScore,
         a.maxScore,
-        p2.last_update               AS lastTimestamp,
-        p2.last_score                AS lastScore
+        p2.last_update   AS lastTimestamp,
+        p2.last_score    AS lastScore
       FROM (${lastSubSql}) l
       JOIN players p2 ON p2.id = l.last_id
       LEFT JOIN users u ON u.id = l.user_id
@@ -115,21 +129,30 @@ export async function GET(req) {
       ORDER BY p2.last_update DESC, p2.id DESC
       LIMIT ? OFFSET ?
       `,
+      // params: lastSub(whereParams) + aggSub(whereParams) + limit/offset
       [...whereParams, ...whereParams, pageSize, offset]
     );
 
-    return new Response(JSON.stringify(toPlain({
-      ok: true,
-      page, pageSize, total,
-      data: rows,
-    })), {
-      status: 200,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-    });
+    return new Response(
+      JSON.stringify(
+        toPlain({
+          ok: true,
+          page,
+          pageSize,
+          total,
+          data: rows,
+        })
+      ),
+      {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+      }
+    );
   } catch (e) {
     console.error("GET /api/scores error:", e?.stack || e);
     return new Response(JSON.stringify({ ok: false, message: "Internal error" }), {
-      status: 500, headers: { "Content-Type": "application/json" }
+      status: 500,
+      headers: { "Content-Type": "application/json" },
     });
   } finally {
     conn.release();
