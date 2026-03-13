@@ -2,10 +2,6 @@
 
 const nextConfig = {
     reactStrictMode: true,
-    swcMinify: true,
-    experimental: {
-        modularizeImports: {},
-    },
     output: "standalone",
 
     headers: async () => [

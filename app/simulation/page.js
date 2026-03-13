@@ -16,8 +16,8 @@ export const revalidate = 0;
 
 const MDL = ["https://mydigilearn.id", "https://www.mydigilearn.id"];
 
-export default async function Page(props) {
-    const sp = props.searchParams || {};
+export default async function Page({ searchParams }) {
+    const sp = (await searchParams) || {};
     const hdrs = await headers();
 
     const referer = hdrs.get("referer") || "";
@@ -33,7 +33,9 @@ export default async function Page(props) {
     }
 
     const gv = (...keys) => {
-        for (const k of keys) if (sp[k] != null && sp[k] !== "") return String(sp[k]);
+        for (const k of keys) {
+            if (sp?.[k] != null && sp[k] !== "") return String(sp[k]);
+        }
         return null;
     };
 
@@ -42,7 +44,6 @@ export default async function Page(props) {
         userId: session?.user?.id ? String(session.user.id) : null,
         email: session?.user?.email ?? null,
 
-        // kirim context dari URL → client
         eventTag: gv("event-tag", "event_tag", "eventTag"),
         elearnId: gv("elearning-id", "elearning_id", "elearningId"),
         elearnType: gv("elearning-type", "elearning_type", "elearningType"),

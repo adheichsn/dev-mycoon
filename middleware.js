@@ -10,20 +10,25 @@ const MDL_CORE = [
     "https://*.mydigilearn.id",
     "https://api.staging.mydigilearn.web.id",
 ];
+
 const MDL_DEV = [
     "http://mydigilearn.io:8080",
     "https://mydigilearn.web.id",
     "https://preprod.mydigilearn.web.id",
 ];
+
 const EXTRA = (process.env.EXTRA_IFRAME_ORIGINS || "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
-const ALLOWED_PARENTS = isProd ? [...MDL_CORE, ...EXTRA] : [...MDL_CORE, ...MDL_DEV, ...EXTRA];
+const ALLOWED_PARENTS = isProd
+    ? [...MDL_CORE, ...EXTRA]
+    : [...MDL_CORE, ...MDL_DEV, ...EXTRA];
 
 function parentAllowed(pattern, value) {
     if (!value) return false;
+
     try {
         const u = new URL(value);
         const proto = pattern.startsWith("https://") ? "https:" : "http:";
@@ -34,60 +39,72 @@ function parentAllowed(pattern, value) {
             const base = pat.slice(2);
             return u.hostname === base || u.hostname.endsWith("." + base);
         }
+
         return value.startsWith(pattern);
     } catch {
         return false;
     }
 }
 
-function isFromAllowedParent(req, url) {
+function isFromAllowedParent(req) {
     const referer = req.headers.get("referer") || "";
     const origin = req.headers.get("origin") || "";
+
     const byRef = ALLOWED_PARENTS.some((p) => parentAllowed(p, referer));
     const byOri = ALLOWED_PARENTS.some((p) => parentAllowed(p, origin));
-    const byFlag = url.searchParams.get("embed") === "1";
-    return byRef || byOri || byFlag;
+
+    return byRef || byOri;
 }
 
 export async function middleware(req) {
     const url = new URL(req.url);
     const { pathname } = url;
 
-    // ====== LEWATKAN SEMUA /api/* SUPAYA TIDAK MENGGANGGU ENDPOINT API ======
     if (pathname.startsWith("/api/")) {
         return NextResponse.next();
     }
 
     const res = NextResponse.next();
 
-    /** ---------- Security headers (hanya untuk non-API) ---------- */
+    /** ---------- Security headers (non-API) ---------- */
     res.headers.delete("X-Frame-Options");
     res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
-    // res.headers.set("Cross-Origin-Embedder-Policy", "credentialless");
     res.headers.set("Cross-Origin-Resource-Policy", "cross-origin");
     res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
     res.headers.set("X-Content-Type-Options", "nosniff");
 
     const allowListStr = ALLOWED_PARENTS.concat(!isProd ? ["http://localhost:3000"] : []).join(" ");
-    const isSensitive = pathname.startsWith("/api/auth") || pathname.startsWith("/pages/login");
-    const csp = isSensitive ? `frame-ancestors 'self'` : `frame-ancestors 'self' ${allowListStr}`;
+    const isSensitive =
+        pathname.startsWith("/api/auth") ||
+        pathname.startsWith("/pages/login");
+
+    const csp = isSensitive
+        ? `frame-ancestors 'self'`
+        : `frame-ancestors 'self' ${allowListStr}`;
+
     res.headers.set("Content-Security-Policy", csp);
     res.headers.set("Permissions-Policy", `fullscreen=(self ${allowListStr})`);
 
     /** ---------- /sso: mirror query -> cookies + token ---------- */
     if (pathname === "/sso") {
-        const sameSite = isFromAllowedParent(req, url) ? "none" : "lax";
+        const sameSite = isFromAllowedParent(req) ? "none" : "lax";
         const secure = isProd;
 
         const set = (name, ...keys) => {
             for (const q of keys) {
                 const v = url.searchParams.get(q);
                 if (v) {
-                    res.cookies.set(name, v, { path: "/", sameSite, secure, maxAge: 60 * 60 * 24 });
+                    res.cookies.set(name, v, {
+                        path: "/",
+                        sameSite,
+                        secure,
+                        maxAge: 60 * 60 * 24,
+                    });
                     break;
                 }
             }
         };
+
         set("event-tag", "event-tag", "event_tag");
         set("elearning-id", "elearning-id", "elearning_id");
         set("elearning-type", "elearning-type", "elearning_type");
@@ -108,6 +125,7 @@ export async function middleware(req) {
         if (cb) {
             try {
                 const dest = new URL(cb, url.origin);
+
                 for (const key of [
                     "token",
                     "event-tag", "event_tag",
@@ -118,16 +136,20 @@ export async function middleware(req) {
                     const v = url.searchParams.get(key);
                     if (v) dest.searchParams.set(key, v);
                 }
+
                 return NextResponse.redirect(dest);
-            } catch { }
+            } catch {
+
+            }
         }
 
         return res;
     }
 
-    /** ---------- Proteksi route + kelonggaran embed-mode ---------- */
+    /** ---------- Proteksi route ---------- */
     if (pathname.startsWith("/simulation") || pathname.startsWith("/dashboard")) {
         let token = null;
+
         try {
             ({ token } = await extractAuthToken(req));
         } catch {
@@ -135,15 +157,21 @@ export async function middleware(req) {
         }
 
         if (pathname.startsWith("/simulation")) {
-            if (!token && !isFromAllowedParent(req, url)) {
+            if (!token && !isFromAllowedParent(req)) {
                 return NextResponse.redirect(new URL("/pages/login", req.url));
             }
             return res;
         }
 
         if (pathname.startsWith("/dashboard")) {
-            if (!token) return NextResponse.redirect(new URL("/pages/login", req.url));
-            if (token?.role !== "admin") return NextResponse.redirect(new URL("/simulation", req.url));
+            if (!token) {
+                return NextResponse.redirect(new URL("/pages/login", req.url));
+            }
+
+            if (token?.role !== "admin") {
+                return NextResponse.redirect(new URL("/simulation", req.url));
+            }
+
             return res;
         }
     }
@@ -151,7 +179,6 @@ export async function middleware(req) {
     return res;
 }
 
-// KECUALIKAN /api/* dari middleware
 export const config = {
     matcher: ["/((?!_next/static|_next/image|favicon.ico|api/).*)"],
 };
